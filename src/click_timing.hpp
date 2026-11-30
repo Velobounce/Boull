@@ -81,62 +81,21 @@ typename Clock::duration Next(int minCps, int maxCps, Rng& m_Rng,
         m_CpsStateInitialized = true;
     }
 
-    /*
-     * O ritmo trabalha em pequenos "blocos" correlacionados. Em vez de
-     * escolher um CPS aleatorio completamente novo por clique, escolhemos
-     * um alvo e caminhamos ate ele durante alguns cliques. Isso produz
-     * aceleracoes/desaceleracoes perceptiveis sem saltos artificiais.
-     */
+    // Hold each band long enough for a one-second CPS counter to observe it.
     if (m_TargetClicksRemaining <= 0)
     {
-        const double phase =
-            std::uniform_real_distribution<double>(
-                0.0,
-                1.0)(m_Rng);
-
-        if (phase < 0.24)
-        {
-            // Periodo naturalmente mais lento, ainda dentro do Min CPS.
-            m_TargetCps =
-                std::uniform_real_distribution<double>(
-                    minValue,
-                    minValue + cpsRange * 0.32)(m_Rng);
-        }
-        else if (phase > 0.76)
-        {
-            // Periodo naturalmente mais rapido, sem ultrapassar Max CPS.
-            m_TargetCps =
-                std::uniform_real_distribution<double>(
-                    maxValue - cpsRange * 0.32,
-                    maxValue)(m_Rng);
-        }
-        else
-        {
-            m_TargetCps =
-                std::uniform_real_distribution<double>(
-                    minValue + cpsRange * 0.12,
-                    maxValue - cpsRange * 0.12)(m_Rng);
-        }
-
+        m_TargetCps = static_cast<double>(
+            std::uniform_int_distribution<int>(minCps, maxCps)(m_Rng));
+        const int rate = static_cast<int>(m_TargetCps);
         m_TargetClicksRemaining =
-            std::uniform_int_distribution<int>(
-                3,
-                9)(m_Rng);
+            std::uniform_int_distribution<int>(rate * 2, rate * 3)(m_Rng);
     }
-
     --m_TargetClicksRemaining;
-
-    const double followStrength =
-        std::uniform_real_distribution<double>(
-            0.26,
-            0.46)(m_Rng);
-
-    m_SmoothedCps +=
-        (m_TargetCps - m_SmoothedCps) * followStrength;
+    m_SmoothedCps += (m_TargetCps - m_SmoothedCps) * 0.65;
 
     // Pequeno drift continuo evita linhas/platôs matematicos no grafico.
     const double driftAmplitude =
-        (std::max)(0.035, cpsRange * 0.028);
+        (std::max)(0.015, cpsRange * 0.005);
 
     m_SmoothedCps +=
         std::normal_distribution<double>(
@@ -151,7 +110,7 @@ typename Clock::duration Next(int minCps, int maxCps, Rng& m_Rng,
 
     // Variacao curta por clique. Continua limitada ao Min/Max configurado.
     const double clickNoiseAmplitude =
-        (std::max)(0.045, cpsRange * 0.035);
+        (std::max)(0.025, cpsRange * 0.008);
 
     double instantCps =
         m_SmoothedCps +

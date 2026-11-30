@@ -36,6 +36,17 @@ int main(){
        guard.Update(start+100ms,true,true,true,ItemUseState::Idle,period)!=RightClickAction::Down||
        guard.Update(start+150ms,true,true,true,ItemUseState::Idle,period)!=RightClickAction::None||
        guard.Update(start+170ms,true,true,true,ItemUseState::Idle,period)!=RightClickAction::Up){std::cerr<<"Right click was not released after safe probe\n";return 7;}
+    {
+        RightClickGuard fast;
+        int downEvents=0;
+        for(int ms=0;ms<1000;++ms){
+            auto action=fast.Update(start+std::chrono::milliseconds(ms),true,true,true,
+                ItemUseState::Idle,20ms,10ms);
+            if(action==RightClickAction::Down)++downEvents;
+        }
+        if(downEvents<45){std::cerr<<"High-rate right click throttled\n";return 18;}
+        if(fast.Update(start+1001ms,true,true,true,ItemUseState::Active,20ms,10ms)==RightClickAction::Up)return 19;
+    }
     guard.Reset();if(guard.Update(start,true,true,true,ItemUseState::Unknown,period)!=RightClickAction::None){std::cerr<<"Unknown item state was not handled safely\n";return 8;}
     guard.Reset();
     if(guard.Update(start,true,true,true,ItemUseState::Active,period)!=RightClickAction::Down||

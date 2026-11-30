@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(AutoClickV VERSION 0.2.1 LANGUAGES CXX RC)
+project(AutoClickV VERSION 0.2.2 LANGUAGES CXX RC)
 if(NOT WIN32 OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
   message(FATAL_ERROR "AutoClickV requer Windows x64")
 endif()
@@ -23,11 +23,18 @@ add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/boull-runtime-$<CONFIG>.r
   VERBATIM)
 add_executable(AutoClickV WIN32 src/launcher.cpp src/embedded_runtime.cpp src/updater.cpp
   "${CMAKE_CURRENT_BINARY_DIR}/boull-runtime-$<CONFIG>.rc" "${CMAKE_CURRENT_BINARY_DIR}/boull-icon.rc")
+target_sources(AutoClickV PRIVATE src/runtime.cpp ${SAKURA_UI}
+  third_party/imgui/imgui.cpp third_party/imgui/imgui_draw.cpp
+  third_party/imgui/imgui_tables.cpp third_party/imgui/imgui_widgets.cpp
+  third_party/imgui/backends/imgui_impl_win32.cpp third_party/imgui/backends/imgui_impl_dx11.cpp)
+target_compile_definitions(AutoClickV PRIVATE BOULL_LOCAL_PANEL)
+target_include_directories(AutoClickV PRIVATE ${JNI_INCLUDE_DIRS} third_party/imgui third_party/imgui/backends)
+target_link_libraries(AutoClickV PRIVATE d3d11 dxgi d3dcompiler dcomp winmm)
 add_dependencies(AutoClickV AutoClickVRuntime)
 target_compile_definitions(AutoClickV PRIVATE BOULL_VERSION="${PROJECT_VERSION}")
 target_link_libraries(AutoClickV PRIVATE winhttp bcrypt shell32 version)
 target_include_directories(AutoClickVRuntime PRIVATE ${JNI_INCLUDE_DIRS} third_party/imgui third_party/imgui/backends)
-target_link_libraries(AutoClickVRuntime PRIVATE d3d11 dxgi d3dcompiler dcomp)
+target_link_libraries(AutoClickVRuntime PRIVATE d3d11 dxgi d3dcompiler dcomp winmm)
 foreach(target AutoClickV AutoClickVRuntime)
   target_compile_features(${target} PRIVATE cxx_std_20)
   target_compile_definitions(${target} PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
@@ -57,7 +64,7 @@ if(AUTOCLICKV_BUILD_TESTS)
   target_compile_features(BoullHudTest PRIVATE cxx_std_20)
   target_compile_definitions(BoullHudTest PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
   target_include_directories(BoullHudTest PRIVATE ${JNI_INCLUDE_DIRS} third_party/imgui third_party/imgui/backends)
-  target_link_libraries(BoullHudTest PRIVATE user32 d3d11 dxgi d3dcompiler dcomp)
+  target_link_libraries(BoullHudTest PRIVATE user32 d3d11 dxgi d3dcompiler dcomp winmm)
   add_executable(AutoClickVMappingTest tests/runtime_mapping_test.cpp ${SAKURA_UI}
     third_party/imgui/imgui.cpp third_party/imgui/imgui_draw.cpp
     third_party/imgui/imgui_tables.cpp third_party/imgui/imgui_widgets.cpp
@@ -86,3 +93,17 @@ endif()
 
 
 
+
+add_executable(BoullSilent WIN32 src/silent_external.cpp
+  third_party/imgui/imgui.cpp third_party/imgui/imgui_draw.cpp
+  third_party/imgui/imgui_tables.cpp third_party/imgui/imgui_widgets.cpp
+  third_party/imgui/backends/imgui_impl_win32.cpp third_party/imgui/backends/imgui_impl_dx11.cpp)
+target_compile_features(BoullSilent PRIVATE cxx_std_20)
+target_compile_definitions(BoullSilent PRIVATE UNICODE _UNICODE)
+target_include_directories(BoullSilent PRIVATE third_party/imgui third_party/imgui/backends)
+target_link_libraries(BoullSilent PRIVATE user32 d3d11 dxgi d3dcompiler)
+
+if(AUTOCLICKV_BUILD_TESTS)
+  target_link_libraries(AutoClickVClickTest PRIVATE winmm)
+  target_link_libraries(AutoClickVMappingTest PRIVATE winmm)
+endif()

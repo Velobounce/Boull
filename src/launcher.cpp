@@ -9,7 +9,29 @@
 #include "embedded_runtime.hpp"
 #include "updater.hpp"
 
+int RunLocalBoull(HWND gameWindow);
+
 namespace {
+BOOL CALLBACK FindSilent(HWND window, LPARAM result) {
+    if (!IsWindowVisible(window)) return TRUE;
+    wchar_t cls[64]{}, title[256]{};
+    if (!GetClassNameW(window, cls, 64) || wcscmp(cls, L"SDL_app") ||
+        !GetWindowTextW(window, title, 256) ||
+        std::wstring(title).rfind(L"Silent Client 1.8.9 (", 0) != 0) return TRUE;
+    DWORD pid{};
+    GetWindowThreadProcessId(window, &pid);
+    HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    if (!process) return TRUE;
+    wchar_t file[32768]{};
+    DWORD size = 32768;
+    BOOL ok = QueryFullProcessImageNameW(process, 0, file, &size);
+    CloseHandle(process);
+    if (!ok) return TRUE;
+    auto name = std::filesystem::path(file).filename();
+    if (_wcsicmp(name.c_str(), L"javaw.exe") && _wcsicmp(name.c_str(), L"java.exe")) return TRUE;
+    *reinterpret_cast<HWND*>(result) = window;
+    return FALSE;
+}
 struct Handle { HANDLE value{}; ~Handle(){if(value && value!=INVALID_HANDLE_VALUE) CloseHandle(value);} };
 struct Target { HWND window{}; DWORD pid{}; };
 BOOL CALLBACK FindGame(HWND window, LPARAM arg) {
@@ -66,7 +88,15 @@ int WINAPI wWinMain(HINSTANCE,HINSTANCE,PWSTR,int) {
     if(postUpdate)CleanupUpdateCommand(argc,argv);
     LocalFree(argv);
     if(!postUpdate){std::wstring updateError;const auto result=CheckForUpdate(updateError);if(result==UpdateCheck::Started)return 0;if(result==UpdateCheck::Failed)MessageBoxW(nullptr,updateError.c_str(),L"Boull — Update",MB_OK|MB_ICONWARNING);}
+    HWND silent{};
+    EnumWindows(FindSilent, reinterpret_cast<LPARAM>(&silent));
+
     std::vector<Target> targets;
+    if(silent) {
+        DWORD pid{};
+        GetWindowThreadProcessId(silent,&pid);
+        if(pid)targets.push_back({silent,pid});
+    }
     if(!EnumWindows(FindGame,reinterpret_cast<LPARAM>(&targets))||targets.empty()){MessageBoxW(nullptr,L"Open Minecraft Java and try again.",L"Boull",MB_OK|MB_ICONWARNING);return 1;}
 
     const auto resource=ExtractEmbeddedRuntime();

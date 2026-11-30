@@ -1,4 +1,5 @@
 #include <windows.h>
+#include <mmsystem.h>
 #include <jni.h>
 #include <jvmti.h>
 #include <d3d11.h>
@@ -150,8 +151,58 @@ void ResetJumpDelay(){
  if(s)env->DeleteLocalRef(s);if(p)env->DeleteLocalRef(p);if(w)env->DeleteLocalRef(w);env->DeleteLocalRef(mc);
 }
 void Click(bool right,bool releaseAfterDown=true){POINT pt{};if(!GetCursorPos(&pt)||!ScreenToClient(game,&pt))return;const LPARAM pos=MAKELPARAM(static_cast<short>(pt.x),static_cast<short>(pt.y));PostMessageW(game,right?WM_RBUTTONDOWN:WM_LBUTTONDOWN,right?MK_RBUTTON:MK_LBUTTON,pos);if(releaseAfterDown)PostMessageW(game,right?WM_RBUTTONUP:WM_LBUTTONUP,0,pos);}
+// SDL consumes system mouse transitions. End each pair in the original
+// button state so that a physical hold still ends on the physical release.
+void ClickLocalLeft(HWND window, bool requireHold, bool right=false) {
+    if (GetForegroundWindow()!=window) return;
+    GUITHREADINFO gui{sizeof(gui)};
+    POINT pt{};
+    const DWORD thread=GetWindowThreadProcessId(window,nullptr);
+    const bool captured=thread && GetGUIThreadInfo(thread,&gui) && gui.hwndCapture;
+    const HWND recipient=captured ? gui.hwndCapture :
+        (GetCursorPos(&pt) ? WindowFromPoint(pt) : nullptr);
+    if (!recipient || GetAncestor(recipient,GA_ROOT)!=window) {
+        statusText="Click paused: mouse outside game";
+        return;
+    }
+    const bool held=GetAsyncKeyState(right ? VK_RBUTTON : VK_LBUTTON)<0;
+    if ((requireHold && !held) || GetForegroundWindow()!=window) return;
+    INPUT events[2]{};
+    events[0].type=events[1].type=INPUT_MOUSE;
+    const DWORD up=right ? MOUSEEVENTF_RIGHTUP : MOUSEEVENTF_LEFTUP;
+    const DWORD down=right ? MOUSEEVENTF_RIGHTDOWN : MOUSEEVENTF_LEFTDOWN;
+    events[0].mi.dwFlags=held ? up : down;
+    events[1].mi.dwFlags=held ? down : up;
+    const UINT sent=SendInput(2,events,sizeof(INPUT));
+    if (sent!=2) {
+        // If only DOWN was submitted, release it even if focus has changed.
+        if (sent==1 && !held) SendInput(1,&events[1],sizeof(INPUT));
+        if(right)rightEnabled=false;else leftEnabled=false;
+        statusText="Click paused: Windows input error";
+        return;
+    }
+    static unsigned count=0;
+    statusText="Sent to Windows: "+std::to_string(++count);
+}
 void ReleaseRightClick(){POINT pt{};if(!GetCursorPos(&pt)||!ScreenToClient(game,&pt))return;PostMessageW(game,WM_RBUTTONUP,0,MAKELPARAM(static_cast<short>(pt.x),static_cast<short>(pt.y)));}
 bool IsWorldReady(){
+#ifdef BOULL_LOCAL_PANEL
+ // Some SDL modes confine a visible cursor instead of hiding it.
+ if (!game || GetForegroundWindow()!=game) return false;
+ CURSORINFO cursor{sizeof(CURSORINFO)};
+ if (GetCursorInfo(&cursor) && !(cursor.flags & CURSOR_SHOWING)) return true;
+ RECT clip{}, client{};
+ if (!GetClipCursor(&clip) || !GetClientRect(game,&client)) return false;
+ POINT origin{};
+ if (!ClientToScreen(game,&origin)) return false;
+ OffsetRect(&client,origin.x,origin.y);
+ RECT desktop{GetSystemMetrics(SM_XVIRTUALSCREEN),GetSystemMetrics(SM_YVIRTUALSCREEN),0,0};
+ desktop.right=desktop.left+GetSystemMetrics(SM_CXVIRTUALSCREEN);
+ desktop.bottom=desktop.top+GetSystemMetrics(SM_CYVIRTUALSCREEN);
+ return !EqualRect(&clip,&desktop) && !IsRectEmpty(&clip) &&
+     clip.left>=client.left && clip.right<=client.right &&
+     clip.top>=client.top && clip.bottom<=client.bottom;
+#else
  if(!env||!minecraft)return false;
  jobject mc=env->GetStaticObjectField(minecraft,instance);if(ClearException()||!mc)return false;
  jobject w=env->GetObjectField(mc,world);bool error=ClearException();
@@ -159,15 +210,20 @@ bool IsWorldReady(){
  jobject s=error?nullptr:env->GetObjectField(mc,screen);error=ClearException()||error;
  const bool ready=!error&&w&&p&&!s;
  if(s)env->DeleteLocalRef(s);if(p)env->DeleteLocalRef(p);if(w)env->DeleteLocalRef(w);env->DeleteLocalRef(mc);return ready;
+#endif
 }
-BOOL CALLBACK FindGame(HWND window,LPARAM){if(!IsWindowVisible(window))return TRUE;DWORD pid=0;GetWindowThreadProcessId(window,&pid);if(pid!=GetCurrentProcessId())return TRUE;wchar_t cls[128]{};if(GetClassNameW(window,cls,128)&&(wcsstr(cls,L"LWJGL")||wcsstr(cls,L"GLFW"))){game=window;return FALSE;}return TRUE;}
+BOOL CALLBACK FindGame(HWND window,LPARAM){if(!IsWindowVisible(window))return TRUE;DWORD pid=0;GetWindowThreadProcessId(window,&pid);if(pid!=GetCurrentProcessId())return TRUE;wchar_t cls[128]{};if(GetClassNameW(window,cls,128)&&(wcsstr(cls,L"LWJGL")||wcsstr(cls,L"GLFW")||wcscmp(cls,L"SDL_app")==0)){game=window;return FALSE;}return TRUE;}
 void UpdateMouseBind(bool down,bool focused){if(down&&!mouseBindWasDown&&!capturingBind&&focused)leftEnabled=!leftEnabled;mouseBindWasDown=down;}
 constexpr bool LeftClickTriggered(bool held,bool onlyWhileHolding){return held||!onlyWhileHolding;}
 void Tick(){const auto now=std::chrono::steady_clock::now();
  if(!mapped&&env&&now>=nextMappingAttempt){mapped=FindMinecraft();nextMappingAttempt=now+std::chrono::seconds(5);}
  if(mapped&&now>=nextMappingAttempt){RefreshJumpMapping();RefreshUseMapping();nextMappingAttempt=now+std::chrono::seconds(5);}
  if(moduleSettings.watermark&&debugFpsField&&env&&minecraft&&now>=nextFpsCheck){const jint value=env->GetStaticIntField(minecraft,debugFpsField);if(!ClearException())gameFps=value>=0&&value<10000?value:-1;nextFpsCheck=now+std::chrono::seconds(1);}
+#ifdef BOULL_LOCAL_PANEL
+ if(!IsWindow(game)){PostMessageW(panel,WM_CLOSE,0,0);return;}
+#else
  if(!game||!IsWindow(game)){game=nullptr;EnumWindows(FindGame,0);}
+#endif
  const bool sideBind=clickerKey==VK_XBUTTON1||clickerKey==VK_XBUTTON2;
  if(sideBind)UpdateMouseBind((GetAsyncKeyState(static_cast<int>(clickerKey))&0x8000)!=0,game&&GetForegroundWindow()==game);
  if(!game||GetForegroundWindow()!=game){nextLeft={};rightClickGuard.Reset();cpsInitialized=false;cachedWorldReady=false;cachedItemUse=ItemUseState::Unknown;nextJavaCheck={};nextItemUseCheck={};return;}
@@ -179,13 +235,39 @@ void Tick(){const auto now=std::chrono::steady_clock::now();
  const bool inWorld=!needWorld||cachedWorldReady;
  if(leftEnabled&&leftTriggered&&(!moduleSettings.inventory||inWorld)){
   if(nextLeft==std::chrono::steady_clock::time_point{})nextLeft=now+ClickTiming::Next<std::chrono::steady_clock>(moduleSettings.leftMin,moduleSettings.leftMax,clickRng,smoothCps,targetCps,targetClicks,cpsInitialized);
-  if(now>=nextLeft){Click(false,!moduleSettings.breakBlocks||!heldLeft);nextLeft=now+ClickTiming::Next<std::chrono::steady_clock>(moduleSettings.leftMin,moduleSettings.leftMax,clickRng,smoothCps,targetCps,targetClicks,cpsInitialized);}
- }else{nextLeft={};cpsInitialized=false;}
+  if(now>=nextLeft){
+#ifdef BOULL_LOCAL_PANEL
+   ClickLocalLeft(game,moduleSettings.onlyWhileHolding);
+#else
+   wchar_t windowClass[64]{};
+   if(GetClassNameW(game,windowClass,64) && wcscmp(windowClass,L"SDL_app")==0)
+       ClickLocalLeft(game,moduleSettings.onlyWhileHolding);
+   else Click(false,!moduleSettings.breakBlocks||!heldLeft);
+#endif
+   nextLeft=now+ClickTiming::Next<std::chrono::steady_clock>(moduleSettings.leftMin,moduleSettings.leftMax,clickRng,smoothCps,targetCps,targetClicks,cpsInitialized);}
+ }else{
+#ifdef BOULL_LOCAL_PANEL
+  if(leftEnabled && leftTriggered && moduleSettings.inventory && !inWorld)
+      statusText="Click paused: inventory / cursor visible";
+#endif
+  nextLeft={};cpsInitialized=false;}
  if(rightEnabled&&heldRight&&inWorld){
   if(now>=nextItemUseCheck){cachedItemUse=ReadItemUseState();nextItemUseCheck=now+std::chrono::milliseconds(10);}
   const auto interval=[&]{const double rate=std::uniform_real_distribution<double>(moduleSettings.rightMin,moduleSettings.rightMax)(clickRng);return std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(1.0/rate));};
-  const auto action=rightClickGuard.Update(now,true,true,true,cachedItemUse,interval());
-  if(action==RightClickAction::Down)Click(true,false);else if(action==RightClickAction::Up)ReleaseRightClick();
+  wchar_t windowClass[64]{};
+  const bool sdl=GetClassNameW(game,windowClass,64) && wcscmp(windowClass,L"SDL_app")==0;
+  const auto period=interval();
+  const auto hold=sdl ? period/2 :
+      std::chrono::duration_cast<RightClickGuard::Clock::duration>(std::chrono::milliseconds(70));
+  const auto action=rightClickGuard.Update(now,true,true,true,cachedItemUse,period,hold);
+  if(sdl) {
+      // Preserve the physical hold while food, bows or other held items are active.
+      if(action==RightClickAction::Down && cachedItemUse==ItemUseState::Idle)
+          ClickLocalLeft(game,true,true);
+  } else {
+      if(action==RightClickAction::Down)Click(true,false);
+      else if(action==RightClickAction::Up)ReleaseRightClick();
+  }
  }else {rightClickGuard.Reset();cachedItemUse=ItemUseState::Unknown;nextItemUseCheck={};}
 }
 void RegisterClickerKey(HWND w,UINT key){
@@ -350,11 +432,20 @@ void RenderPanel(){
  if(requestUnload){leftEnabled=false;rightEnabled=false;delayEnabled=false;jumpEnabled=false;unloadRequested=true;}
 }
 DWORD WINAPI Run(void*){
+ struct TimerResolution {
+     bool active=timeBeginPeriod(1)==TIMERR_NOERROR;
+     ~TimerResolution(){if(active)timeEndPeriod(1);}
+ } timerResolution;
+#ifdef BOULL_LOCAL_PANEL
+ const bool attached=false;
+#else
  const bool attached=AttachJvm();mapped=attached&&FindMinecraft();
+ statusText=!attached?"JVM unavailable":mapped?"JVM connected / mappings ready":"JVM connected / mappings unresolved";
+#endif
  WNDCLASSW wc{};wc.lpfnWndProc=WindowProc;wc.hInstance=self;wc.lpszClassName=L"Boull.Window";wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);wc.hIcon=LoadIconW(self,MAKEINTRESOURCEW(2));wc.hbrBackground=reinterpret_cast<HBRUSH>(COLOR_WINDOW+1);
- if(!RegisterClassW(&wc)){ResetFields();if(attached)vm->DetachCurrentThread();FreeLibraryAndExitThread(self,1);}
+ if(!RegisterClassW(&wc)){ResetFields();if(attached)vm->DetachCurrentThread();return 1;}
  panel=CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP,wc.lpszClassName,L"Boull",WS_POPUP,CW_USEDEFAULT,CW_USEDEFAULT,820,540,nullptr,nullptr,self,nullptr);
- if(!panel||!CreateGraphics(panel)){MessageBoxW(nullptr,L"Could not start the DirectX 11 window.",L"Boull",MB_OK|MB_ICONERROR);if(panel)DestroyWindow(panel);target.Reset();swapChain.Reset();context.Reset();device.Reset();UnregisterClassW(wc.lpszClassName,self);ResetFields();if(attached)vm->DetachCurrentThread();FreeLibraryAndExitThread(self,1);}
+ if(!panel||!CreateGraphics(panel)){MessageBoxW(nullptr,L"Could not start the DirectX 11 window.",L"Boull",MB_OK|MB_ICONERROR);if(panel)DestroyWindow(panel);target.Reset();swapChain.Reset();context.Reset();device.Reset();UnregisterClassW(wc.lpszClassName,self);ResetFields();if(attached)vm->DetachCurrentThread();return 1;}
  if(!CreateLogoTexture())MessageBoxW(nullptr,L"Could not load the Boull logo.",L"Boull",MB_OK|MB_ICONWARNING);
  IMGUI_CHECKVERSION();ImGui::CreateContext();
  char winDir[MAX_PATH]{};const UINT winDirLen=GetWindowsDirectoryA(winDir,MAX_PATH);
@@ -366,8 +457,8 @@ DWORD WINAPI Run(void*){
   if(GetFileAttributesA(bold.c_str())!=INVALID_FILE_ATTRIBUTES)AnimeUI::g_font_bold=io.Fonts->AddFontFromFileTTF(bold.c_str(),16.0f);
  }
  AnimeUI::g_drag_widget=false;AnimeUI::ApplyTheme();
- if(!ImGui_ImplWin32_Init(panel)){ImGui::DestroyContext();DestroyWindow(panel);target.Reset();swapChain.Reset();context.Reset();device.Reset();UnregisterClassW(wc.lpszClassName,self);ResetFields();if(attached)vm->DetachCurrentThread();FreeLibraryAndExitThread(self,1);}
- if(!ImGui_ImplDX11_Init(device.Get(),context.Get())){ImGui_ImplWin32_Shutdown();ImGui::DestroyContext();DestroyWindow(panel);target.Reset();swapChain.Reset();context.Reset();device.Reset();UnregisterClassW(wc.lpszClassName,self);ResetFields();if(attached)vm->DetachCurrentThread();FreeLibraryAndExitThread(self,1);}
+ if(!ImGui_ImplWin32_Init(panel)){ImGui::DestroyContext();DestroyWindow(panel);target.Reset();swapChain.Reset();context.Reset();device.Reset();UnregisterClassW(wc.lpszClassName,self);ResetFields();if(attached)vm->DetachCurrentThread();return 1;}
+ if(!ImGui_ImplDX11_Init(device.Get(),context.Get())){ImGui_ImplWin32_Shutdown();ImGui::DestroyContext();DestroyWindow(panel);target.Reset();swapChain.Reset();context.Reset();device.Reset();UnregisterClassW(wc.lpszClassName,self);ResetFields();if(attached)vm->DetachCurrentThread();return 1;}
  hudReady=CreateHud()&&InitializeHudImGui();
  RegisterClickerKey(panel,VK_F6);ShowWindow(panel,SW_SHOW);SetWindowPos(panel,nullptr,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOZORDER|SWP_SHOWWINDOW);UpdateWindow(panel);
  bool running=true;MSG msg{};auto nextFrame=std::chrono::steady_clock::now();while(running){while(PeekMessageW(&msg,nullptr,0,0,PM_REMOVE)){if(msg.message==WM_QUIT){running=false;break;}TranslateMessage(&msg);DispatchMessageW(&msg);}if(!running)break;
@@ -376,15 +467,32 @@ DWORD WINAPI Run(void*){
   ImGui::NewFrame();RenderPanel();ImGui::Render();
   if(unloadRequested){if(!PostMessageW(panel,WM_CLOSE,0,0)){unloadRequested=false;statusText="Could not close the window.";}}
   if(target){const float clear[4]={0,0,0,0};ID3D11RenderTargetView* view=target.Get();context->OMSetRenderTargets(1,&view,nullptr);context->ClearRenderTargetView(view,clear);ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());}
-  if(swapChain->Present(0,0)==DXGI_STATUS_OCCLUDED)Sleep(50);
+ #ifdef BOULL_LOCAL_PANEL
+  // Keep input ticking when the game covers the panel.
+  swapChain->Present(0,0);
+#else
+  swapChain->Present(0,0);
+#endif
   if(hudReady)RenderHud();
  }
  if(hudWindow)DestroyWindow(hudWindow);hudTarget.Reset();hudVisual.Reset();hudCompositionTarget.Reset();hudChain.Reset();UnregisterClassW(L"Boull.Hud",self);
  if(hudImGuiContext){ImGui::SetCurrentContext(hudImGuiContext);ImGui_ImplDX11_Shutdown();ImGui::DestroyContext(hudImGuiContext);hudImGuiContext=nullptr;ImGui::SetCurrentContext(menuImGuiContext);}
- ImGui_ImplDX11_Shutdown();ImGui_ImplWin32_Shutdown();ImGui::DestroyContext();AnimeUI::g_logoTexture=ImTextureID_Invalid;logoTexture.Reset();target.Reset();compositionVisual.Reset();compositionTarget.Reset();composition.Reset();swapChain.Reset();context.Reset();device.Reset();ResetFields();if(attached)vm->DetachCurrentThread();UnregisterClassW(wc.lpszClassName,self);FreeLibraryAndExitThread(self,0);
+ ImGui_ImplDX11_Shutdown();ImGui_ImplWin32_Shutdown();ImGui::DestroyContext();AnimeUI::g_logoTexture=ImTextureID_Invalid;logoTexture.Reset();target.Reset();compositionVisual.Reset();compositionTarget.Reset();composition.Reset();swapChain.Reset();context.Reset();device.Reset();ResetFields();if(attached)vm->DetachCurrentThread();UnregisterClassW(wc.lpszClassName,self);return 0;
 }
 }
-BOOL APIENTRY DllMain(HMODULE module,DWORD reason,LPVOID){if(reason==DLL_PROCESS_ATTACH){self=module;DisableThreadLibraryCalls(module);HANDLE thread=CreateThread(nullptr,0,Run,nullptr,0,nullptr);if(!thread)return FALSE;CloseHandle(thread);}return TRUE;}
+#ifdef BOULL_LOCAL_PANEL
+int RunLocalBoull(HWND gameWindow) {
+    self=GetModuleHandleW(nullptr);
+    game=gameWindow;
+    return static_cast<int>(Run(nullptr));
+}
+#else
+DWORD WINAPI RunDll(void* arg) {
+    const DWORD rc=Run(arg);
+    FreeLibraryAndExitThread(self,rc);
+}
+BOOL APIENTRY DllMain(HMODULE module,DWORD reason,LPVOID){if(reason==DLL_PROCESS_ATTACH){self=module;DisableThreadLibraryCalls(module);HANDLE thread=CreateThread(nullptr,0,RunDll,nullptr,0,nullptr);if(!thread)return FALSE;CloseHandle(thread);}return TRUE;}
+#endif
 
 
 

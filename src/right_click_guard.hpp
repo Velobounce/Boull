@@ -7,7 +7,7 @@ enum class RightClickAction { None, Down, Up };
 class RightClickGuard {
 public:
  using Clock=std::chrono::steady_clock;
- RightClickAction Update(Clock::time_point now,bool enabled,bool held,bool ready,ItemUseState item,Clock::duration interval){
+ RightClickAction Update(Clock::time_point now,bool enabled,bool held,bool ready,ItemUseState item,Clock::duration interval,Clock::duration probeHold=std::chrono::milliseconds(70)){
   if(!enabled||!held||!ready||item==ItemUseState::Unknown){Reset();return RightClickAction::None;}
   if(item==ItemUseState::Active){
    if(continuous_)return RightClickAction::None;
@@ -19,7 +19,7 @@ public:
   if(pending_){if(now<releaseAt_)return RightClickAction::None;pending_=false;return RightClickAction::Up;}
   if(next_==Clock::time_point{}){next_=now+interval;return RightClickAction::None;}
   if(now<next_)return RightClickAction::None;
-  pending_=true;next_=now+interval;releaseAt_=now+std::chrono::milliseconds(70);return RightClickAction::Down;
+  pending_=true;next_=now+interval;releaseAt_=now+probeHold;return RightClickAction::Down;
  }
  void Reset(){pending_=false;continuous_=false;next_={};releaseAt_={};}
 private:

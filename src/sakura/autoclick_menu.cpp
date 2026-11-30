@@ -123,7 +123,7 @@ void RenderAutoClickMenu(bool& left, bool& right, bool& delay, bool& jump, bool 
                 ImGui::SetCursorPos(ImVec2(526,468));ToggleRow("Hide from ArrayList",&moduleSettings.hideLeftFromArray,260);
             }else{
                 ImGui::SetCursorPos(ImVec2(526,274));ToggleRow("Hide from ArrayList",&moduleSettings.hideRightFromArray,260);
-                dl->AddText(font,13,p+ImVec2(526,326),Pal::TextDim,"Item protection: up to about 14 CPS.");
+                dl->AddText(font,13,p+ImVec2(526,326),Pal::TextDim,"Item protection: pauses during item use.");
             }
         }else if(displayedModule==3||displayedModule==4){
             SectionTag(dl,"OPTIONS",p+ImVec2(526,136));
