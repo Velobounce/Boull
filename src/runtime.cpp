@@ -333,7 +333,7 @@ bool InitializeHudImGui(){
 }
 bool UpdateHudBounds(){
  const HWND foreground=GetForegroundWindow();
- if(!hudWindow||!game||!IsWindow(game)||IsIconic(game)||(foreground!=game&&foreground!=panel)){if(hudWindow)ShowWindow(hudWindow,SW_HIDE);return false;}
+ if(!hudWindow||!game||!IsWindow(game)||IsIconic(game)||(foreground!=game&&foreground!=panel)){if(hudWindow && IsWindowVisible(hudWindow))ShowWindow(hudWindow,SW_HIDE);return false;}
  RECT client{};POINT origin{};if(!GetClientRect(game,&client)||!ClientToScreen(game,&origin))return false;
  const int width=client.right-client.left,height=client.bottom-client.top;if(width<=0||height<=0)return false;
  if(width!=hudWidth||height!=hudHeight){
@@ -342,7 +342,13 @@ bool UpdateHudBounds(){
   if(FAILED(hudChain->GetBuffer(0,IID_PPV_ARGS(buffer.GetAddressOf())))||FAILED(device->CreateRenderTargetView(buffer.Get(),nullptr,hudTarget.ReleaseAndGetAddressOf())))return false;
   hudWidth=width;hudHeight=height;
  }
- SetWindowPos(hudWindow,HWND_TOPMOST,origin.x,origin.y,width,height,SWP_NOACTIVATE|SWP_SHOWWINDOW);
+ RECT bounds{};
+ const RECT wanted{origin.x,origin.y,origin.x+width,origin.y+height};
+ const bool moved=!GetWindowRect(hudWindow,&bounds) || !EqualRect(&bounds,&wanted);
+ const bool topmost=(GetWindowLongPtrW(hudWindow,GWL_EXSTYLE)&WS_EX_TOPMOST)!=0;
+ if((moved || !topmost) &&
+    !SetWindowPos(hudWindow,HWND_TOPMOST,origin.x,origin.y,width,height,SWP_NOACTIVATE))
+     return false;
  return true;
 }
 void NotifyHud(const std::string& text){
@@ -374,7 +380,12 @@ void DrawWatermark(ImDrawList* draw,ImFont* font,ImVec2 viewport,ImU32 accent,in
 void RenderHud(){
  TrackModuleChanges();
  const auto now=std::chrono::steady_clock::now();std::erase_if(hudNotifications,[&](const Notification& notification){return notification.until<=now;});
- if(!moduleSettings.arrayList&&!moduleSettings.watermark&&hudNotifications.empty()){if(hudWindow)ShowWindow(hudWindow,SW_HIDE);return;}
+ // Keep a transparent surface between notifications. Showing and hiding
+ // a full-monitor topmost window per toast disrupts fullscreen composition.
+ if(!moduleSettings.arrayList&&!moduleSettings.watermark&&!moduleSettings.notifications){
+  if(hudWindow && IsWindowVisible(hudWindow))ShowWindow(hudWindow,SW_HIDE);
+  return;
+ }
  if(!UpdateHudBounds())return;
  ImGui::SetCurrentContext(hudImGuiContext);
  ImGui_ImplDX11_NewFrame();ImGuiIO& io=ImGui::GetIO();io.DisplaySize=ImVec2(static_cast<float>(hudWidth),static_cast<float>(hudHeight));io.DeltaTime=1.0f/60.0f;ImGui::NewFrame();
@@ -412,7 +423,10 @@ void RenderHud(){
   dl->AddRectFilled(ImVec2(x,it->renderY-25),ImVec2(x+size.x+23,it->renderY+1),HudCards::Alpha(16,17,22,190,animation.opacity),5);
   dl->AddText(ImVec2(x+8,it->renderY-20),HudCards::Alpha(255,255,255,255,animation.opacity),it->text.c_str());y-=32;
  }
- ImGui::Render();const float clear[4]={0,0,0,0};ID3D11RenderTargetView* view=hudTarget.Get();context->OMSetRenderTargets(1,&view,nullptr);context->ClearRenderTargetView(view,clear);ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());hudChain->Present(0,0);
+ ImGui::Render();const float clear[4]={0,0,0,0};ID3D11RenderTargetView* view=hudTarget.Get();context->OMSetRenderTargets(1,&view,nullptr);context->ClearRenderTargetView(view,clear);ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());const HRESULT presented=hudChain->Present(0,0);
+ // Publish the window only after its first initialized transparent frame.
+ if(SUCCEEDED(presented) && !IsWindowVisible(hudWindow))
+     SetWindowPos(hudWindow,HWND_TOPMOST,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE|SWP_SHOWWINDOW);
  ImGui::SetCurrentContext(menuImGuiContext);
 }
 bool CreateLogoTexture(){
