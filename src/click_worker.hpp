@@ -47,9 +47,12 @@ public:
                 if (now < deadline) { wake_.wait_until(lock, deadline); continue; }
                 lock.unlock();
                 if (stop.stop_requested()) break;
+                const auto started = Clock::now();
                 if (dispatch(state)) ++sent_;
-                // Delayed sends never become catch-up bursts.
-                deadline = Clock::now() + interval();
+                // The press/release duration is part of the click interval.
+                // Never compress an overdue interval into a catch-up burst.
+                deadline = (std::max)(started + interval(),
+                    Clock::now() + std::chrono::milliseconds(1));
             }
         });
     }
@@ -67,6 +70,11 @@ public:
             state_ = state;
         }
         if (changed) wake_.notify_one();
+    }
+    bool EnabledFor(std::uintptr_t window) {
+        std::lock_guard lock(mutex_);
+        return state_.enabled && state_.window == window &&
+            Clock::now() - state_.published <= std::chrono::milliseconds(250);
     }
     void Stop() {
         if (!thread_.joinable()) return;
