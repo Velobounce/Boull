@@ -12,6 +12,17 @@ int main(){
  if(!CreateLogoTexture()||AnimeUI::g_logoTexture==ImTextureID_Invalid){std::cerr<<"Logo texture creation failed\n";return 31;}
  if(moduleSettings.arrayOpacity!=40||moduleSettings.watermarkOpacity!=40||((HudBackground(40)>>IM_COL32_A_SHIFT)&0xff)!=102){std::cerr<<"Incorrect default HUD opacity\n";return 19;}
  ImGui::CreateContext();if(!ImGui_ImplDX11_Init(device.Get(),context.Get())||!InitializeHudImGui())return 8;
+ // Notifications enabled with an empty queue must not generate HUD frames.
+ const bool previousNotifications=moduleSettings.notifications;
+ moduleSettings.notifications=true;
+ UINT emptyBefore=0,emptyAfter=0;
+ if(FAILED(hudChain->GetLastPresentCount(&emptyBefore)))return 33;
+ for(int i=0;i<100;++i)RenderHud();
+ if(FAILED(hudChain->GetLastPresentCount(&emptyAfter)) ||
+    emptyAfter!=emptyBefore || hudHadContent || !hudNotifications.empty()) {
+     std::cerr<<"Empty notifications HUD generated frames\n";return 34;
+ }
+ moduleSettings.notifications=previousNotifications;
  bool toggle=false;AnimeUI::g_drag_widget=false;
  const auto frame=[&](bool down){
   ImGui::SetCurrentContext(menuImGuiContext);ImGui_ImplDX11_NewFrame();auto& io=ImGui::GetIO();

@@ -15,6 +15,7 @@
 #include <random>
 #include <deque>
 #include "click_timing.hpp"
+#include "click_worker.hpp"
 #include "right_click_guard.hpp"
 #include "notification_animation.hpp"
 #include "module_settings.hpp"
@@ -34,6 +35,8 @@ bool hudReady=false;
 ImGuiContext* menuImGuiContext{};
 ImGuiContext* hudImGuiContext{};
 bool capturingBind=false, hotkeyRegistered=false, leftEnabled=false, rightEnabled=false, delayEnabled=false, jumpEnabled=false, unloadRequested=false;
+ClickWorker leftClickWorker;
+std::atomic<DWORD> leftClickError{0};
 bool mapped=false; int cps=8; UINT clickerKey=VK_F6; bool mouseBindWasDown=false;
 std::string bindLabel="F6", statusText="AutoClicker keybind";
 Microsoft::WRL::ComPtr<ID3D11Device> device;
@@ -184,6 +187,32 @@ void ClickLocalLeft(HWND window, bool requireHold, bool right=false) {
     static unsigned count=0;
     statusText="Sent to Windows: "+std::to_string(++count);
 }
+bool DispatchWorkerLeft(const ClickWorker::Snapshot& state) {
+ HWND window=reinterpret_cast<HWND>(state.window);
+ DWORD pid{};
+ if(!window || GetForegroundWindow()!=window ||
+    !GetWindowThreadProcessId(window,&pid) || pid!=state.processId) return false;
+ const bool held=GetAsyncKeyState(VK_LBUTTON)<0;
+ if(state.onlyWhileHolding && !held) return false;
+ GUITHREADINFO gui{sizeof(gui)};
+ POINT cursor{};
+ const DWORD thread=GetWindowThreadProcessId(window,nullptr);
+ const HWND recipient=GetGUIThreadInfo(thread,&gui) && gui.hwndCapture ? gui.hwndCapture :
+     (GetCursorPos(&cursor) ? WindowFromPoint(cursor) : nullptr);
+ if(!recipient || GetAncestor(recipient,GA_ROOT)!=window || GetForegroundWindow()!=window) return false;
+ INPUT input[2]{};
+ input[0].type=input[1].type=INPUT_MOUSE;
+ input[0].mi.dwFlags=held ? MOUSEEVENTF_LEFTUP : MOUSEEVENTF_LEFTDOWN;
+ input[1].mi.dwFlags=held ? MOUSEEVENTF_LEFTDOWN : MOUSEEVENTF_LEFTUP;
+ const UINT sent=SendInput(2,input,sizeof(INPUT));
+ if(sent!=2) {
+     const DWORD error=GetLastError();
+     leftClickError=error ? error : ERROR_WRITE_FAULT;
+     if(sent==1 && !held)SendInput(1,&input[1],sizeof(INPUT));
+     return false;
+ }
+ return true;
+}
 void ReleaseRightClick(){POINT pt{};if(!GetCursorPos(&pt)||!ScreenToClient(game,&pt))return;PostMessageW(game,WM_RBUTTONUP,0,MAKELPARAM(static_cast<short>(pt.x),static_cast<short>(pt.y)));}
 bool IsWorldReady(){
 #ifdef BOULL_LOCAL_PANEL
@@ -226,14 +255,35 @@ void Tick(){const auto now=std::chrono::steady_clock::now();
 #endif
  const bool sideBind=clickerKey==VK_XBUTTON1||clickerKey==VK_XBUTTON2;
  if(sideBind)UpdateMouseBind((GetAsyncKeyState(static_cast<int>(clickerKey))&0x8000)!=0,game&&GetForegroundWindow()==game);
- if(!game||GetForegroundWindow()!=game){nextLeft={};rightClickGuard.Reset();cpsInitialized=false;cachedWorldReady=false;cachedItemUse=ItemUseState::Unknown;nextJavaCheck={};nextItemUseCheck={};return;}
+ if(!game||GetForegroundWindow()!=game){leftClickWorker.Publish({});nextLeft={};rightClickGuard.Reset();cpsInitialized=false;cachedWorldReady=false;cachedItemUse=ItemUseState::Unknown;nextJavaCheck={};nextItemUseCheck={};return;}
  const bool heldLeft=(GetAsyncKeyState(VK_LBUTTON)&0x8000)!=0;
  const bool heldRight=(GetAsyncKeyState(VK_RBUTTON)&0x8000)!=0;
  const bool leftTriggered=LeftClickTriggered(heldLeft,moduleSettings.onlyWhileHolding);
  const bool needWorld=(leftEnabled&&leftTriggered&&moduleSettings.inventory)||(rightEnabled&&heldRight);
  if(now>=nextJavaCheck){cachedWorldReady=IsWorldReady();nextJavaCheck=now+std::chrono::milliseconds(50);if(delayEnabled)ResetDelay();if(jumpEnabled)ResetJumpDelay();}
  const bool inWorld=!needWorld||cachedWorldReady;
- if(leftEnabled&&leftTriggered&&(!moduleSettings.inventory||inWorld)){
+ wchar_t gameClass[64]{};
+ const bool workerLeft=leftClickWorker.Running() && GetClassNameW(game,gameClass,64) &&
+     wcscmp(gameClass,L"SDL_app")==0;
+ ClickWorker::Snapshot clickState;
+ if(workerLeft) {
+     DWORD pid{};GetWindowThreadProcessId(game,&pid);
+     clickState.enabled=leftEnabled && (!moduleSettings.inventory || inWorld);
+     clickState.onlyWhileHolding=moduleSettings.onlyWhileHolding;
+     clickState.minCps=moduleSettings.leftMin;clickState.maxCps=moduleSettings.leftMax;
+     clickState.window=reinterpret_cast<std::uintptr_t>(game);clickState.processId=pid;
+     if(leftClickError.exchange(0)!=0) {
+         leftEnabled=clickState.enabled=false;
+         statusText="Click paused: Windows input error";
+     } else if(leftEnabled && !capturingBind) {
+         static unsigned long lastSent=~0ul;
+         const auto sent=leftClickWorker.Sent();
+         if(sent!=lastSent)statusText="Worker sends: "+std::to_string(sent);
+         lastSent=sent;
+     }
+ }
+ leftClickWorker.Publish(clickState);
+ if(!workerLeft&&leftEnabled&&leftTriggered&&(!moduleSettings.inventory||inWorld)){
   if(nextLeft==std::chrono::steady_clock::time_point{})nextLeft=now+ClickTiming::Next<std::chrono::steady_clock>(moduleSettings.leftMin,moduleSettings.leftMax,clickRng,smoothCps,targetCps,targetClicks,cpsInitialized);
   if(now>=nextLeft){
 #ifdef BOULL_LOCAL_PANEL
@@ -377,6 +427,7 @@ void DrawWatermark(ImDrawList* draw,ImFont* font,ImVec2 viewport,ImU32 accent,in
  const ImVec2 pos=HudCards::WatermarkPosition(viewport,size,moduleSettings.watermarkX,moduleSettings.watermarkY);
  HudCards::Watermark(draw,font,pos,fontSize,name,fpsText,"",accent,moduleSettings.watermarkBackground,HudBackground(moduleSettings.watermarkOpacity),moduleSettings.watermarkShadow,nullptr);
 }
+bool hudHadContent=false;
 void RenderHud(){
  TrackModuleChanges();
  const auto now=std::chrono::steady_clock::now();std::erase_if(hudNotifications,[&](const Notification& notification){return notification.until<=now;});
@@ -386,7 +437,20 @@ void RenderHud(){
   if(hudWindow && IsWindowVisible(hudWindow))ShowWindow(hudWindow,SW_HIDE);
   return;
  }
+ const bool hasContent=moduleSettings.watermark || !hudNotifications.empty() ||
+     (moduleSettings.arrayList &&
+      ((leftEnabled&&!moduleSettings.hideLeftFromArray) ||
+       (rightEnabled&&!moduleSettings.hideRightFromArray) ||
+       (delayEnabled&&!moduleSettings.hideHitDelayFromArray) ||
+       (jumpEnabled&&!moduleSettings.hideJumpDelayFromArray)));
+ if(!hasContent && !hudHadContent)return;
  if(!UpdateHudBounds())return;
+ if(!hasContent) {
+     const float transparent[4]={0,0,0,0};
+     context->ClearRenderTargetView(hudTarget.Get(),transparent);
+     if(SUCCEEDED(hudChain->Present(0,DXGI_PRESENT_DO_NOT_WAIT)))hudHadContent=false;
+     return;
+ }
  ImGui::SetCurrentContext(hudImGuiContext);
  ImGui_ImplDX11_NewFrame();ImGuiIO& io=ImGui::GetIO();io.DisplaySize=ImVec2(static_cast<float>(hudWidth),static_cast<float>(hudHeight));io.DeltaTime=1.0f/60.0f;ImGui::NewFrame();
  ImDrawList* dl=ImGui::GetBackgroundDrawList();ImFont* font=ImGui::GetFont();
@@ -423,7 +487,8 @@ void RenderHud(){
   dl->AddRectFilled(ImVec2(x,it->renderY-25),ImVec2(x+size.x+23,it->renderY+1),HudCards::Alpha(16,17,22,190,animation.opacity),5);
   dl->AddText(ImVec2(x+8,it->renderY-20),HudCards::Alpha(255,255,255,255,animation.opacity),it->text.c_str());y-=32;
  }
- ImGui::Render();const float clear[4]={0,0,0,0};ID3D11RenderTargetView* view=hudTarget.Get();context->OMSetRenderTargets(1,&view,nullptr);context->ClearRenderTargetView(view,clear);ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());const HRESULT presented=hudChain->Present(0,0);
+ ImGui::Render();const float clear[4]={0,0,0,0};ID3D11RenderTargetView* view=hudTarget.Get();context->OMSetRenderTargets(1,&view,nullptr);context->ClearRenderTargetView(view,clear);ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());const HRESULT presented=hudChain->Present(0,DXGI_PRESENT_DO_NOT_WAIT);
+ if(SUCCEEDED(presented))hudHadContent=true;
  // Publish the window only after its first initialized transparent frame.
  if(SUCCEEDED(presented) && !IsWindowVisible(hudWindow))
      SetWindowPos(hudWindow,HWND_TOPMOST,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE|SWP_SHOWWINDOW);
@@ -475,20 +540,28 @@ DWORD WINAPI Run(void*){
  if(!ImGui_ImplDX11_Init(device.Get(),context.Get())){ImGui_ImplWin32_Shutdown();ImGui::DestroyContext();DestroyWindow(panel);target.Reset();swapChain.Reset();context.Reset();device.Reset();UnregisterClassW(wc.lpszClassName,self);ResetFields();if(attached)vm->DetachCurrentThread();return 1;}
  hudReady=CreateHud()&&InitializeHudImGui();
  RegisterClickerKey(panel,VK_F6);ShowWindow(panel,SW_SHOW);SetWindowPos(panel,nullptr,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOZORDER|SWP_SHOWWINDOW);UpdateWindow(panel);
+ leftClickWorker.Start(DispatchWorkerLeft);
  bool running=true;MSG msg{};auto nextFrame=std::chrono::steady_clock::now();while(running){while(PeekMessageW(&msg,nullptr,0,0,PM_REMOVE)){if(msg.message==WM_QUIT){running=false;break;}TranslateMessage(&msg);DispatchMessageW(&msg);}if(!running)break;
-  Tick();const auto frameNow=std::chrono::steady_clock::now();if(frameNow<nextFrame){Sleep(1);continue;}nextFrame=frameNow+std::chrono::milliseconds(16);ImGui_ImplDX11_NewFrame();ImGui_ImplWin32_NewFrame();
+  Tick();const auto frameNow=std::chrono::steady_clock::now();if(frameNow<nextFrame){Sleep(1);continue;}nextFrame=frameNow+std::chrono::milliseconds(16);
+  if(GetForegroundWindow()!=panel || IsIconic(panel)) {
+      TrackModuleChanges();
+      if(hudReady)RenderHud();
+      continue;
+  }
+  ImGui_ImplDX11_NewFrame();ImGui_ImplWin32_NewFrame();
   POINT mouse{};if(GetForegroundWindow()==panel&&GetCursorPos(&mouse)&&ScreenToClient(panel,&mouse)){const ImVec2 pos=AnimeUI::UnprojectTiltMouse(ImVec2(static_cast<float>(mouse.x),static_cast<float>(mouse.y)));ImGui::GetIO().AddMousePosEvent(pos.x,pos.y);}
   ImGui::NewFrame();RenderPanel();ImGui::Render();
   if(unloadRequested){if(!PostMessageW(panel,WM_CLOSE,0,0)){unloadRequested=false;statusText="Could not close the window.";}}
   if(target){const float clear[4]={0,0,0,0};ID3D11RenderTargetView* view=target.Get();context->OMSetRenderTargets(1,&view,nullptr);context->ClearRenderTargetView(view,clear);ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());}
  #ifdef BOULL_LOCAL_PANEL
   // Keep input ticking when the game covers the panel.
-  swapChain->Present(0,0);
+  swapChain->Present(0,DXGI_PRESENT_DO_NOT_WAIT);
 #else
-  swapChain->Present(0,0);
+  swapChain->Present(0,DXGI_PRESENT_DO_NOT_WAIT);
 #endif
   if(hudReady)RenderHud();
  }
+ leftClickWorker.Stop();
  if(hudWindow)DestroyWindow(hudWindow);hudTarget.Reset();hudVisual.Reset();hudCompositionTarget.Reset();hudChain.Reset();UnregisterClassW(L"Boull.Hud",self);
  if(hudImGuiContext){ImGui::SetCurrentContext(hudImGuiContext);ImGui_ImplDX11_Shutdown();ImGui::DestroyContext(hudImGuiContext);hudImGuiContext=nullptr;ImGui::SetCurrentContext(menuImGuiContext);}
  ImGui_ImplDX11_Shutdown();ImGui_ImplWin32_Shutdown();ImGui::DestroyContext();AnimeUI::g_logoTexture=ImTextureID_Invalid;logoTexture.Reset();target.Reset();compositionVisual.Reset();compositionTarget.Reset();composition.Reset();swapChain.Reset();context.Reset();device.Reset();ResetFields();if(attached)vm->DetachCurrentThread();UnregisterClassW(wc.lpszClassName,self);return 0;
