@@ -5,3 +5,5 @@
 Autoclick público pra P4Free, rankup, factions, bedwars e etc. 
 
 E não, não tem trojan nem hideclan e target. 😂
+
+Lunar Client / Badlion Client / Silent Client 
