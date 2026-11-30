@@ -15,9 +15,6 @@
 #include <random>
 #include <deque>
 #include "click_timing.hpp"
-#include "click_worker.hpp"
-#include "physical_mouse.hpp"
-#include "left_click_pulse.hpp"
 #include "right_click_guard.hpp"
 #include "notification_animation.hpp"
 #include "module_settings.hpp"
@@ -37,9 +34,6 @@ bool hudReady=false;
 ImGuiContext* menuImGuiContext{};
 ImGuiContext* hudImGuiContext{};
 bool capturingBind=false, hotkeyRegistered=false, leftEnabled=false, rightEnabled=false, delayEnabled=false, jumpEnabled=false, unloadRequested=false;
-PhysicalMouse physicalMouse;
-ClickWorker leftClickWorker;
-std::atomic<DWORD> leftClickError{0};
 bool mapped=false; int cps=8; UINT clickerKey=VK_F6; bool mouseBindWasDown=false;
 std::string bindLabel="F6", statusText="AutoClicker keybind";
 Microsoft::WRL::ComPtr<ID3D11Device> device;
@@ -190,35 +184,6 @@ void ClickLocalLeft(HWND window, bool requireHold, bool right=false) {
     static unsigned count=0;
     statusText="Sent to Windows: "+std::to_string(++count);
 }
-bool DispatchWorkerLeft(const ClickWorker::Snapshot& state) {
- HWND window=reinterpret_cast<HWND>(state.window);
- DWORD pid{};
- if(!window || GetForegroundWindow()!=window ||
-    !GetWindowThreadProcessId(window,&pid) || pid!=state.processId) return false;
- const bool held=physicalMouse.Down();
- if(state.onlyWhileHolding && !held) return false;
- GUITHREADINFO gui{sizeof(gui)};
- POINT cursor{};
- const DWORD thread=GetWindowThreadProcessId(window,nullptr);
- const HWND recipient=GetGUIThreadInfo(thread,&gui) && gui.hwndCapture ? gui.hwndCapture :
-     (GetCursorPos(&cursor) ? WindowFromPoint(cursor) : nullptr);
- if(!recipient || GetAncestor(recipient,GA_ROOT)!=window || GetForegroundWindow()!=window) return false;
- const auto send=[](DWORD flag) {
-     INPUT input{};input.type=INPUT_MOUSE;input.mi.dwFlags=flag;
-     if(SendInput(1,&input,sizeof(input))==1)return true;
-     const DWORD error=GetLastError();leftClickError=error ? error : ERROR_WRITE_FAULT;
-     return false;
- };
- if(!leftClickWorker.EnabledFor(state.window))return false;
- static thread_local std::mt19937 rng(std::random_device{}());
- const int phaseMs=std::uniform_int_distribution<int>(5,9)(rng);
- return SendLeftClickPulse(held,
-     [&](bool down){return send(down ? MOUSEEVENTF_LEFTDOWN : MOUSEEVENTF_LEFTUP);},
-     [&]{std::this_thread::sleep_for(std::chrono::milliseconds(phaseMs));},
-     [&]{return physicalMouse.Down() && GetForegroundWindow()==window &&
-         leftClickWorker.EnabledFor(state.window);});
-
-}
 void ReleaseRightClick(){POINT pt{};if(!GetCursorPos(&pt)||!ScreenToClient(game,&pt))return;PostMessageW(game,WM_RBUTTONUP,0,MAKELPARAM(static_cast<short>(pt.x),static_cast<short>(pt.y)));}
 bool IsWorldReady(){
 #ifdef BOULL_LOCAL_PANEL
@@ -261,36 +226,14 @@ void Tick(){const auto now=std::chrono::steady_clock::now();
 #endif
  const bool sideBind=clickerKey==VK_XBUTTON1||clickerKey==VK_XBUTTON2;
  if(sideBind)UpdateMouseBind((GetAsyncKeyState(static_cast<int>(clickerKey))&0x8000)!=0,game&&GetForegroundWindow()==game);
- if(!game||GetForegroundWindow()!=game){leftClickWorker.Publish({});nextLeft={};rightClickGuard.Reset();cpsInitialized=false;cachedWorldReady=false;cachedItemUse=ItemUseState::Unknown;nextJavaCheck={};nextItemUseCheck={};return;}
- const bool heldLeft=leftClickWorker.Running() ? physicalMouse.Down() :
-     (GetAsyncKeyState(VK_LBUTTON)&0x8000)!=0;
+ if(!game||GetForegroundWindow()!=game){nextLeft={};rightClickGuard.Reset();cpsInitialized=false;cachedWorldReady=false;cachedItemUse=ItemUseState::Unknown;nextJavaCheck={};nextItemUseCheck={};return;}
+ const bool heldLeft=(GetAsyncKeyState(VK_LBUTTON)&0x8000)!=0;
  const bool heldRight=(GetAsyncKeyState(VK_RBUTTON)&0x8000)!=0;
  const bool leftTriggered=LeftClickTriggered(heldLeft,moduleSettings.onlyWhileHolding);
  const bool needWorld=(leftEnabled&&leftTriggered&&moduleSettings.inventory)||(rightEnabled&&heldRight);
  if(now>=nextJavaCheck){cachedWorldReady=IsWorldReady();nextJavaCheck=now+std::chrono::milliseconds(50);if(delayEnabled)ResetDelay();if(jumpEnabled)ResetJumpDelay();}
  const bool inWorld=!needWorld||cachedWorldReady;
- wchar_t gameClass[64]{};
- const bool workerLeft=leftClickWorker.Running() && GetClassNameW(game,gameClass,64) &&
-     wcscmp(gameClass,L"SDL_app")==0;
- ClickWorker::Snapshot clickState;
- if(workerLeft) {
-     DWORD pid{};GetWindowThreadProcessId(game,&pid);
-     clickState.enabled=leftEnabled && (!moduleSettings.inventory || inWorld);
-     clickState.onlyWhileHolding=moduleSettings.onlyWhileHolding;
-     clickState.minCps=moduleSettings.leftMin;clickState.maxCps=moduleSettings.leftMax;
-     clickState.window=reinterpret_cast<std::uintptr_t>(game);clickState.processId=pid;
-     if(leftClickError.exchange(0)!=0) {
-         leftEnabled=clickState.enabled=false;
-         statusText="Click paused: Windows input error";
-     } else if(leftEnabled && !capturingBind) {
-         static unsigned long lastSent=~0ul;
-         const auto sent=leftClickWorker.Sent();
-         if(sent!=lastSent)statusText="Worker sends: "+std::to_string(sent);
-         lastSent=sent;
-     }
- }
- leftClickWorker.Publish(clickState);
- if(!workerLeft&&leftEnabled&&leftTriggered&&(!moduleSettings.inventory||inWorld)){
+ if(leftEnabled&&leftTriggered&&(!moduleSettings.inventory||inWorld)){
   if(nextLeft==std::chrono::steady_clock::time_point{})nextLeft=now+ClickTiming::Next<std::chrono::steady_clock>(moduleSettings.leftMin,moduleSettings.leftMax,clickRng,smoothCps,targetCps,targetClicks,cpsInitialized);
   if(now>=nextLeft){
 #ifdef BOULL_LOCAL_PANEL
@@ -547,8 +490,6 @@ DWORD WINAPI Run(void*){
  if(!ImGui_ImplDX11_Init(device.Get(),context.Get())){ImGui_ImplWin32_Shutdown();ImGui::DestroyContext();DestroyWindow(panel);target.Reset();swapChain.Reset();context.Reset();device.Reset();UnregisterClassW(wc.lpszClassName,self);ResetFields();if(attached)vm->DetachCurrentThread();return 1;}
  hudReady=CreateHud()&&InitializeHudImGui();
  RegisterClickerKey(panel,VK_F6);ShowWindow(panel,SW_SHOW);SetWindowPos(panel,nullptr,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOZORDER|SWP_SHOWWINDOW);UpdateWindow(panel);
- if(physicalMouse.Start(self))leftClickWorker.Start(DispatchWorkerLeft);
- else statusText="Physical mouse tracking unavailable";
  bool running=true;MSG msg{};auto nextFrame=std::chrono::steady_clock::now();while(running){while(PeekMessageW(&msg,nullptr,0,0,PM_REMOVE)){if(msg.message==WM_QUIT){running=false;break;}TranslateMessage(&msg);DispatchMessageW(&msg);}if(!running)break;
   Tick();const auto frameNow=std::chrono::steady_clock::now();if(frameNow<nextFrame){Sleep(1);continue;}nextFrame=frameNow+std::chrono::milliseconds(16);
   if(GetForegroundWindow()!=panel || IsIconic(panel)) {
@@ -569,8 +510,6 @@ DWORD WINAPI Run(void*){
 #endif
   if(hudReady)RenderHud();
  }
- leftClickWorker.Stop();
- physicalMouse.Stop();
  if(hudWindow)DestroyWindow(hudWindow);hudTarget.Reset();hudVisual.Reset();hudCompositionTarget.Reset();hudChain.Reset();UnregisterClassW(L"Boull.Hud",self);
  if(hudImGuiContext){ImGui::SetCurrentContext(hudImGuiContext);ImGui_ImplDX11_Shutdown();ImGui::DestroyContext(hudImGuiContext);hudImGuiContext=nullptr;ImGui::SetCurrentContext(menuImGuiContext);}
  ImGui_ImplDX11_Shutdown();ImGui_ImplWin32_Shutdown();ImGui::DestroyContext();AnimeUI::g_logoTexture=ImTextureID_Invalid;logoTexture.Reset();target.Reset();compositionVisual.Reset();compositionTarget.Reset();composition.Reset();swapChain.Reset();context.Reset();device.Reset();ResetFields();if(attached)vm->DetachCurrentThread();UnregisterClassW(wc.lpszClassName,self);return 0;

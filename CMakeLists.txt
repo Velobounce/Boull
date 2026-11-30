@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(AutoClickV VERSION 0.2.5 LANGUAGES CXX RC)
+project(AutoClickV VERSION 0.2.6 LANGUAGES CXX RC)
 if(NOT WIN32 OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
   message(FATAL_ERROR "AutoClickV requer Windows x64")
 endif()
@@ -108,8 +108,4 @@ if(AUTOCLICKV_BUILD_TESTS)
   target_link_libraries(AutoClickVMappingTest PRIVATE winmm)
 endif()
 
-if(AUTOCLICKV_BUILD_TESTS)
-  add_executable(BoullClickWorkerTest tests/click_worker_test.cpp)
-  target_compile_features(BoullClickWorkerTest PRIVATE cxx_std_20)
-  target_link_libraries(BoullClickWorkerTest PRIVATE winmm user32)
-endif()
+
