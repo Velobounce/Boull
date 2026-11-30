@@ -50,9 +50,9 @@ jobs:
           }
           gh release upload v0.2.2 build/Release/Boull.exe build/Release/SHA256SUMS.txt --repo "$env:GITHUB_REPOSITORY" --clobber
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $json = gh api "repos/$env:GITHUB_REPOSITORY/releases/tags/v0.2.2"
+          $json = gh api "repos/$env:GITHUB_REPOSITORY/releases"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $release = $json | ConvertFrom-Json
+          $release = $json | ConvertFrom-Json | Where-Object tag_name -eq 'v0.2.2'
           $asset = $release.assets | Where-Object name -eq 'Boull.exe'
           $expected = 'sha256:' + (Get-FileHash build/Release/Boull.exe).Hash.ToLowerInvariant()
           if ($asset.digest -ne $expected) { throw 'Uploaded executable SHA-256 mismatch' }
