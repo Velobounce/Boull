@@ -17,4 +17,4 @@ E não, não tem trojan nem hideclan e target. 😂
 | **CMClient** | **2.8.16 beta · d306514** | Suportado |
 
 >
-> **Silent Client:** mantenha o **HitDelayFix** ativado junto do AutoClicker para evitar as falhas de ataque.
+> **Silent Client e CheatBreaker:** mantenha o **HitDelayFix** ativado junto do AutoClicker para evitar as falhas de ataque.
