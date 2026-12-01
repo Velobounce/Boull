@@ -10,10 +10,10 @@ E não, não tem trojan nem hideclan e target. 😂
 
 | Client | Minecraft | Versão do client | Compatibilidade |
 | :--- | :---: | :--- | :--- |
-| **Lunar Client** | Java 1.8.9 | — | Suportado |
-| **Badlion Client** | Java 1.8.9 | — | Suportado |
+| **Lunar Client** | Java 1.8.9 | 1.8.9 | Suportado |
+| **Badlion Client** | Java 1.8.9 | 1.8.9 | Suportado |
 | **Silent Client** | Java 1.8.9 | **Beta 3.1** | Suportado |
-| **CheatBreaker** | Java 1.8.9 | Build dos mappings fornecidos | Validado na build local |
+| **CheatBreaker** | Java 1.8.9 | 1.8.9 | Validado na build local |
 
 > **CheatBreaker:** integração e correções de CPS validadas no jogo; estarão disponíveis na próxima release.
 >
