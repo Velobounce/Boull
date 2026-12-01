@@ -6,4 +6,15 @@ Autoclick público pra P4Free, rankup, factions, bedwars e etc.
 
 E não, não tem trojan nem hideclan e target. 😂
 
-## Lunar Client / Badlion Client / Silent Client 
+## Clients suportados
+
+| Client | Minecraft | Versão do client | Compatibilidade |
+| :--- | :---: | :--- | :--- |
+| **Lunar Client** | Java 1.8.9 | — | Suportado |
+| **Badlion Client** | Java 1.8.9 | — | Suportado |
+| **Silent Client** | Java 1.8.9 | **Beta 3.1** | Suportado |
+| **CheatBreaker** | Java 1.8.9 | Build dos mappings fornecidos | Validado na build local |
+
+> **CheatBreaker:** integração e correções de CPS validadas no jogo; estarão disponíveis na próxima release.
+>
+> **Silent Client:** mantenha o **HitDelayFix** ativado junto do AutoClicker para evitar as falhas de ataque observadas nos testes.
