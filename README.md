@@ -16,6 +16,5 @@ E não, não tem trojan nem hideclan e target. 😂
 | **CheatBreaker** | 1.8.9 | Suportado |
 | **CMClient** | **2.8.16 beta · d306514** | Suportado |
 
-> **Novos na v0.2.7:** CheatBreaker e CMClient, com mappings próprios e correções de CPS para AutoClicker e RightClicker.
 >
-> **Silent Client:** mantenha o **HitDelayFix** ativado junto do AutoClicker para evitar as falhas de ataque observadas nos testes.
+> **Silent Client:** mantenha o **HitDelayFix** ativado junto do AutoClicker para evitar as falhas de ataque.
