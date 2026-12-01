@@ -31,6 +31,32 @@ private:
     std::size_t m_Size = 0;
 };
 
+// Visit every configured integer band before repeating; avoid long random
+// runs around the middle of a wide range. State is local to the client.
+class BandSequence {
+public:
+ template<class Clock,class Rng>
+ typename Clock::duration Next(int minimum,int maximum,Rng& rng){
+  minimum=(std::clamp)(minimum,1,50);maximum=(std::clamp)(maximum,minimum,50);
+  if(minimum!=min_||maximum!=max_){min_=minimum;max_=maximum;index_=count_;remaining_=0;}
+  if(remaining_<=0){
+   if(index_>=count_){
+    count_=max_-min_+1;
+    for(int i=0;i<count_;++i)bands_[i]=min_+i;
+    std::shuffle(bands_.begin(),bands_.begin()+count_,rng);index_=0;
+   }
+   rate_=bands_[index_++];
+   remaining_=rate_*2;
+  }
+  --remaining_;
+  return std::chrono::duration_cast<typename Clock::duration>(std::chrono::duration<double>(1.0/rate_));
+ }
+ void Reset(){min_=max_=0;count_=index_=remaining_=0;}
+private:
+ std::array<int,50> bands_{};
+ int min_=0,max_=0,count_=0,index_=0,remaining_=0,rate_=1;
+};
+
 template<class TimePoint, class Duration>
 TimePoint AdvanceDeadline(TimePoint deadline, TimePoint now, Duration interval)
 {

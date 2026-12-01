@@ -1,5 +1,6 @@
 #pragma once
 #include <chrono>
+#include <algorithm>
 
 enum class ItemUseState { Unknown, Idle, Active };
 enum class RightClickAction { None, Down, Up };
@@ -20,6 +21,9 @@ public:
   if(next_==Clock::time_point{}){next_=now+interval;return RightClickAction::None;}
   if(now<next_)return RightClickAction::None;
   pending_=true;next_=now+interval;releaseAt_=now+probeHold;return RightClickAction::Down;
+ }
+ static Clock::duration ProbeHold(Clock::duration interval){
+  return (std::min)(std::chrono::duration_cast<Clock::duration>(std::chrono::milliseconds(70)),interval/2);
  }
  void Reset(){pending_=false;continuous_=false;next_={};releaseAt_={};}
 private:

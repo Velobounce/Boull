@@ -1,0 +1,12 @@
+{
+  "client": "CheatBreaker 1.8.9",
+  "exact_client_build": null,
+  "source": "mappings.tiny supplied by project owner",
+  "namespaces": [
+    "mcp",
+    "cheatbreaker"
+  ],
+  "source_sha256": "23f99b957aa21c6d0d1176a938edf0d55eb0ef371721fa13982555bb2e313efb",
+  "resolved_profile": "src/cheatbreaker_mapping.inc",
+  "validation": "JNI exact field names and descriptors; fixture and in-game tests."
+}

@@ -65,15 +65,32 @@ std::chrono::steady_clock::time_point nextFpsCheck{};
 std::chrono::steady_clock::time_point nextItemUseCheck{};
 ItemUseState cachedItemUse=ItemUseState::Unknown;
 bool cachedWorldReady=false;
-struct Mapping {const char* cls; const char* singleton; const char* world; const char* worldSig; const char* player; const char* playerSig; const char* screen; const char* screenSig; const char* delay;};
+ClickTiming::BandSequence cheatBreakerBands,cheatBreakerRightBands;
+std::chrono::steady_clock::duration cheatBreakerRightPeriod{};
+std::chrono::steady_clock::time_point dispatchSampleStart{};
+int leftDispatched=0,rightDispatched=0;
+void RecordDispatch(bool right){if(right)++rightDispatched;else ++leftDispatched;}
+void UpdateDispatchSample(std::chrono::steady_clock::time_point now){
+ if(dispatchSampleStart==std::chrono::steady_clock::time_point{})dispatchSampleStart=now;
+ const double seconds=std::chrono::duration<double>(now-dispatchSampleStart).count();
+ if(seconds<1.0)return;
+ moduleSettings.leftSentCps=static_cast<int>(std::lround(leftDispatched/seconds));
+ moduleSettings.rightSentCps=static_cast<int>(std::lround(rightDispatched/seconds));
+ leftDispatched=rightDispatched=0;dispatchSampleStart=now;
+}
+struct Mapping {const char* cls; const char* singleton; const char* world; const char* worldSig; const char* player; const char* playerSig; const char* screen; const char* screenSig; const char* delay; const char* fpsName=nullptr; const char* jumpName=nullptr; const char* useName=nullptr; const char* itemSig=nullptr; bool pacedInput=false;};
+const Mapping* activeMapping=nullptr;
 constexpr Mapping mappings[]={
  {"Lnet/minecraft/client/Minecraft;","theMinecraft","theWorld","Lnet/minecraft/client/multiplayer/WorldClient;","thePlayer","Lnet/minecraft/client/entity/EntityPlayerSP;","currentScreen","Lnet/minecraft/client/gui/GuiScreen;","leftClickCounter"},
- {"Lave;","S","f","Lbdb;","h","Lbew;","m","Laxu;","ag"}
+ {"Lave;","S","f","Lbdb;","h","Lbew;","m","Laxu;","ag"},
+#include "cheatbreaker_mapping.inc"
+#include "cmclient_mapping.inc"
 };
+bool IsPacedMapping(){return activeMapping&&activeMapping->pacedInput;}
 bool ClearException(){if(!env->ExceptionCheck())return false;env->ExceptionClear();return true;}
 void ResetJumpMapping(){if(jumpPlayerClass&&env)env->DeleteGlobalRef(jumpPlayerClass);jumpPlayerClass=nullptr;jumpTicks=nullptr;}
 void ResetUseMapping(){if(usePlayerClass&&env)env->DeleteGlobalRef(usePlayerClass);usePlayerClass=nullptr;itemInUseField=nullptr;moduleSettings.rightGuardAvailable=false;cachedItemUse=ItemUseState::Unknown;rightClickGuard.Reset();}
-void ResetFields(){OriginalSession::Reset(env);ResetJumpMapping();ResetUseMapping();if(minecraft&&env)env->DeleteGlobalRef(minecraft);minecraft=nullptr;instance=world=player=screen=delay=debugFpsField=nullptr;gameFps=-1;}
+void ResetFields(){OriginalSession::Reset(env);ResetJumpMapping();ResetUseMapping();if(minecraft&&env)env->DeleteGlobalRef(minecraft);minecraft=nullptr;instance=world=player=screen=delay=debugFpsField=nullptr;gameFps=-1;activeMapping=nullptr;}
 bool TryMapping(jclass cls,const Mapping& m) {
     const std::string singletonSig=m.cls;
     const auto getStatic=[&](const char* n,const char* s){auto f=env->GetStaticFieldID(cls,n,s);if(ClearException())return static_cast<jfieldID>(nullptr);return f;};
@@ -81,8 +98,9 @@ bool TryMapping(jclass cls,const Mapping& m) {
     jfieldID i=getStatic(m.singleton,singletonSig.c_str()),w=get(m.world,m.worldSig),p=get(m.player,m.playerSig),s=get(m.screen,m.screenSig),d=get(m.delay,"I");
     if(!i||!w||!p||!s||!d)return false;
     auto ref=static_cast<jclass>(env->NewGlobalRef(cls)); if(!ref || ClearException())return false;
-    ResetFields();minecraft=ref;instance=i;world=w;player=p;screen=s;delay=d;obfuscatedMapping=(&m==&mappings[1]);
-    if(obfuscatedMapping)debugFpsField=getStatic("ao","I");
+    ResetFields();minecraft=ref;instance=i;world=w;player=p;screen=s;delay=d;obfuscatedMapping=(&m==&mappings[1]);activeMapping=&m;
+    if(m.fpsName)debugFpsField=getStatic(m.fpsName,"I");
+    else if(obfuscatedMapping)debugFpsField=getStatic("ao","I");
     else {debugFpsField=getStatic("debugFPS","I");if(!debugFpsField)debugFpsField=getStatic("field_71470_ab","I");}
     return true;
 }
@@ -95,7 +113,8 @@ void RefreshJumpMapping(){
  ResetJumpMapping();jclass cls=env->GetObjectClass(p);env->DeleteLocalRef(p);if(ClearException()||!cls)return;
  const char* namesNormal[]={"jumpTicks","field_70773_bE"};const char* namesObfuscated[]={"bn"};
  const auto find=[&](const char* name){jfieldID f=env->GetFieldID(cls,name,"I");if(ClearException())return static_cast<jfieldID>(nullptr);return f;};
- if(obfuscatedMapping){for(const char* name:namesObfuscated)if((jumpTicks=find(name)))break;}
+ if(activeMapping&&activeMapping->jumpName)jumpTicks=find(activeMapping->jumpName);
+ else if(obfuscatedMapping){for(const char* name:namesObfuscated)if((jumpTicks=find(name)))break;}
  else {for(const char* name:namesNormal)if((jumpTicks=find(name)))break;}
  if(jumpTicks){jumpPlayerClass=static_cast<jclass>(env->NewGlobalRef(cls));if(ClearException()||!jumpPlayerClass)jumpTicks=nullptr;}
  env->DeleteLocalRef(cls);
@@ -107,10 +126,11 @@ void RefreshUseMapping(){
  if(failed||!p)return;
  if(usePlayerClass&&env->IsInstanceOf(p,usePlayerClass)){env->DeleteLocalRef(p);return;}
  ResetUseMapping();jclass cls=env->GetObjectClass(p);env->DeleteLocalRef(p);if(ClearException()||!cls)return;
- const char* signature=obfuscatedMapping?"Lzx;":"Lnet/minecraft/item/ItemStack;";
+ const char* signature=activeMapping&&activeMapping->itemSig?activeMapping->itemSig:obfuscatedMapping?"Lzx;":"Lnet/minecraft/item/ItemStack;";
  const char* namesNormal[]={"itemInUse","field_71074_e"};const char* namesObfuscated[]={"g"};
  const auto find=[&](const char* name){jfieldID field=env->GetFieldID(cls,name,signature);if(ClearException())return static_cast<jfieldID>(nullptr);return field;};
- if(obfuscatedMapping){for(const char* name:namesObfuscated)if((itemInUseField=find(name)))break;}
+ if(activeMapping&&activeMapping->useName)itemInUseField=find(activeMapping->useName);
+ else if(obfuscatedMapping){for(const char* name:namesObfuscated)if((itemInUseField=find(name)))break;}
  else {for(const char* name:namesNormal)if((itemInUseField=find(name)))break;}
  if(itemInUseField){usePlayerClass=static_cast<jclass>(env->NewGlobalRef(cls));if(ClearException()||!usePlayerClass)itemInUseField=nullptr;}
  moduleSettings.rightGuardAvailable=itemInUseField!=nullptr;env->DeleteLocalRef(cls);
@@ -150,7 +170,17 @@ void ResetJumpDelay(){
  if(!error&&w&&p&&!s&&env->IsInstanceOf(p,jumpPlayerClass)){env->SetIntField(p,jumpTicks,0);ClearException();}
  if(s)env->DeleteLocalRef(s);if(p)env->DeleteLocalRef(p);if(w)env->DeleteLocalRef(w);env->DeleteLocalRef(mc);
 }
-void Click(bool right,bool releaseAfterDown=true){POINT pt{};if(!GetCursorPos(&pt)||!ScreenToClient(game,&pt))return;const LPARAM pos=MAKELPARAM(static_cast<short>(pt.x),static_cast<short>(pt.y));PostMessageW(game,right?WM_RBUTTONDOWN:WM_LBUTTONDOWN,right?MK_RBUTTON:MK_LBUTTON,pos);if(releaseAfterDown)PostMessageW(game,right?WM_RBUTTONUP:WM_LBUTTONUP,0,pos);}
+void Click(bool right,bool releaseAfterDown=true){POINT pt{};if(!GetCursorPos(&pt)||!ScreenToClient(game,&pt))return;const LPARAM pos=MAKELPARAM(static_cast<short>(pt.x),static_cast<short>(pt.y));if(PostMessageW(game,right?WM_RBUTTONDOWN:WM_LBUTTONDOWN,right?MK_RBUTTON:MK_LBUTTON,pos))RecordDispatch(right);if(releaseAfterDown)PostMessageW(game,right?WM_RBUTTONUP:WM_LBUTTONUP,0,pos);}
+// Repeating DOWN without UP leaves an unchanged button state in some clients.
+// UP/DOWN ends in the physical held state and retains block breaking.
+void ClickCheatBreakerLeft(bool held){
+ POINT pt{};if(!GetCursorPos(&pt)||!ScreenToClient(game,&pt))return;
+ const LPARAM pos=MAKELPARAM(static_cast<short>(pt.x),static_cast<short>(pt.y));
+ if(held&&moduleSettings.breakBlocks){
+  if(!PostMessageW(game,WM_LBUTTONUP,0,pos))return;
+  if(PostMessageW(game,WM_LBUTTONDOWN,MK_LBUTTON,pos))RecordDispatch(false);
+ }else Click(false,true);
+}
 // SDL consumes system mouse transitions. End each pair in the original
 // button state so that a physical hold still ends on the physical release.
 void ClickLocalLeft(HWND window, bool requireHold, bool right=false) {
@@ -181,6 +211,7 @@ void ClickLocalLeft(HWND window, bool requireHold, bool right=false) {
         statusText="Click paused: Windows input error";
         return;
     }
+    RecordDispatch(right);
     static unsigned count=0;
     statusText="Sent to Windows: "+std::to_string(++count);
 }
@@ -215,7 +246,15 @@ bool IsWorldReady(){
 BOOL CALLBACK FindGame(HWND window,LPARAM){if(!IsWindowVisible(window))return TRUE;DWORD pid=0;GetWindowThreadProcessId(window,&pid);if(pid!=GetCurrentProcessId())return TRUE;wchar_t cls[128]{};if(GetClassNameW(window,cls,128)&&(wcsstr(cls,L"LWJGL")||wcsstr(cls,L"GLFW")||wcscmp(cls,L"SDL_app")==0)){game=window;return FALSE;}return TRUE;}
 void UpdateMouseBind(bool down,bool focused){if(down&&!mouseBindWasDown&&!capturingBind&&focused)leftEnabled=!leftEnabled;mouseBindWasDown=down;}
 constexpr bool LeftClickTriggered(bool held,bool onlyWhileHolding){return held||!onlyWhileHolding;}
+std::chrono::steady_clock::duration NextLeftInterval(){
+ if(IsPacedMapping())return cheatBreakerBands.Next<std::chrono::steady_clock>(moduleSettings.leftMin,moduleSettings.leftMax,clickRng);
+ return ClickTiming::Next<std::chrono::steady_clock>(moduleSettings.leftMin,moduleSettings.leftMax,clickRng,smoothCps,targetCps,targetClicks,cpsInitialized);
+}
 void Tick(){const auto now=std::chrono::steady_clock::now();
+ if(game&&GetForegroundWindow()==game)UpdateDispatchSample(now);
+ else {dispatchSampleStart={};leftDispatched=rightDispatched=0;}
+ moduleSettings.cheatBreakerProfile=activeMapping==&mappings[2];
+ moduleSettings.cmClientProfile=activeMapping==&mappings[3];
  if(!mapped&&env&&now>=nextMappingAttempt){mapped=FindMinecraft();nextMappingAttempt=now+std::chrono::seconds(5);}
  if(mapped&&now>=nextMappingAttempt){RefreshJumpMapping();RefreshUseMapping();nextMappingAttempt=now+std::chrono::seconds(5);}
  if(moduleSettings.watermark&&debugFpsField&&env&&minecraft&&now>=nextFpsCheck){const jint value=env->GetStaticIntField(minecraft,debugFpsField);if(!ClearException())gameFps=value>=0&&value<10000?value:-1;nextFpsCheck=now+std::chrono::seconds(1);}
@@ -234,7 +273,7 @@ void Tick(){const auto now=std::chrono::steady_clock::now();
  if(now>=nextJavaCheck){cachedWorldReady=IsWorldReady();nextJavaCheck=now+std::chrono::milliseconds(50);if(delayEnabled)ResetDelay();if(jumpEnabled)ResetJumpDelay();}
  const bool inWorld=!needWorld||cachedWorldReady;
  if(leftEnabled&&leftTriggered&&(!moduleSettings.inventory||inWorld)){
-  if(nextLeft==std::chrono::steady_clock::time_point{})nextLeft=now+ClickTiming::Next<std::chrono::steady_clock>(moduleSettings.leftMin,moduleSettings.leftMax,clickRng,smoothCps,targetCps,targetClicks,cpsInitialized);
+  if(nextLeft==std::chrono::steady_clock::time_point{})nextLeft=now+NextLeftInterval();
   if(now>=nextLeft){
 #ifdef BOULL_LOCAL_PANEL
    ClickLocalLeft(game,moduleSettings.onlyWhileHolding);
@@ -242,9 +281,11 @@ void Tick(){const auto now=std::chrono::steady_clock::now();
    wchar_t windowClass[64]{};
    if(GetClassNameW(game,windowClass,64) && wcscmp(windowClass,L"SDL_app")==0)
        ClickLocalLeft(game,moduleSettings.onlyWhileHolding);
+   else if(IsPacedMapping())ClickCheatBreakerLeft(heldLeft);
    else Click(false,!moduleSettings.breakBlocks||!heldLeft);
 #endif
-   nextLeft=now+ClickTiming::Next<std::chrono::steady_clock>(moduleSettings.leftMin,moduleSettings.leftMax,clickRng,smoothCps,targetCps,targetClicks,cpsInitialized);}
+   const auto interval=NextLeftInterval();
+   nextLeft=IsPacedMapping() ? ClickTiming::AdvanceDeadline(nextLeft,now,interval) : now+interval;}
  }else{
 #ifdef BOULL_LOCAL_PANEL
   if(leftEnabled && leftTriggered && moduleSettings.inventory && !inWorld)
@@ -256,10 +297,15 @@ void Tick(){const auto now=std::chrono::steady_clock::now();
   const auto interval=[&]{const double rate=std::uniform_real_distribution<double>(moduleSettings.rightMin,moduleSettings.rightMax)(clickRng);return std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(1.0/rate));};
   wchar_t windowClass[64]{};
   const bool sdl=GetClassNameW(game,windowClass,64) && wcscmp(windowClass,L"SDL_app")==0;
-  const auto period=interval();
-  const auto hold=sdl ? period/2 :
+  const bool cheatBreaker=IsPacedMapping();
+  if(cheatBreaker&&cheatBreakerRightPeriod==std::chrono::steady_clock::duration{})
+      cheatBreakerRightPeriod=cheatBreakerRightBands.Next<std::chrono::steady_clock>(moduleSettings.rightMin,moduleSettings.rightMax,clickRng);
+  const auto period=cheatBreaker ? cheatBreakerRightPeriod : interval();
+  const auto hold=sdl ? period/2 : cheatBreaker ? RightClickGuard::ProbeHold(period) :
       std::chrono::duration_cast<RightClickGuard::Clock::duration>(std::chrono::milliseconds(70));
   const auto action=rightClickGuard.Update(now,true,true,true,cachedItemUse,period,hold);
+  if(cheatBreaker&&action==RightClickAction::Down&&cachedItemUse==ItemUseState::Idle)
+      cheatBreakerRightPeriod=cheatBreakerRightBands.Next<std::chrono::steady_clock>(moduleSettings.rightMin,moduleSettings.rightMax,clickRng);
   if(sdl) {
       // Preserve the physical hold while food, bows or other held items are active.
       if(action==RightClickAction::Down && cachedItemUse==ItemUseState::Idle)
@@ -268,7 +314,7 @@ void Tick(){const auto now=std::chrono::steady_clock::now();
       if(action==RightClickAction::Down)Click(true,false);
       else if(action==RightClickAction::Up)ReleaseRightClick();
   }
- }else {rightClickGuard.Reset();cachedItemUse=ItemUseState::Unknown;nextItemUseCheck={};}
+ }else {rightClickGuard.Reset();cheatBreakerRightPeriod={};cachedItemUse=ItemUseState::Unknown;nextItemUseCheck={};}
 }
 void RegisterClickerKey(HWND w,UINT key){
     if(hotkeyRegistered)UnregisterHotKey(w,1);hotkeyRegistered=false;

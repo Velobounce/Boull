@@ -113,6 +113,8 @@ void RenderAutoClickMenu(bool& left, bool& right, bool& delay, bool& jump, bool 
             int& max=displayedModule==1?moduleSettings.leftMax:moduleSettings.rightMax;
             sliderInt("Min CPS",min,1,50,164);if(min>max)min=max;
             sliderInt("Max CPS",max,1,50,216);if(max<min)max=min;
+            const std::string dispatchInfo=std::string(moduleSettings.cmClientProfile?"CM | Sent: ":moduleSettings.cheatBreakerProfile?"CB | Sent: ":"Sent: ")+std::to_string(displayedModule==1?moduleSettings.leftSentCps:moduleSettings.rightSentCps)+" CPS";
+            dl->AddText(font,13,p+ImVec2(526,255),Pal::TextDim,dispatchInfo.c_str());
             if(displayedModule==1){
                 ImGui::SetCursorPos(ImVec2(526,274));ToggleRow("Disable in inventory",&moduleSettings.inventory,260);
                 ImGui::SetCursorPos(ImVec2(526,316));ToggleRow("Break blocks",&moduleSettings.breakBlocks,260);

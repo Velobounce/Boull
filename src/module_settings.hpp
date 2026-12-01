@@ -1,5 +1,7 @@
 #pragma once
 struct ModuleSettings {
+    int leftSentCps=0,rightSentCps=0;
+    bool cheatBreakerProfile=false,cmClientProfile=false;
     int leftMin=10, leftMax=14, rightMin=1, rightMax=1;
     bool inventory=true, breakBlocks=true, onlyWhileHolding=true;
     bool rightGuardAvailable=false;

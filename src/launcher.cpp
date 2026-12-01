@@ -40,7 +40,7 @@ BOOL CALLBACK FindGame(HWND window, LPARAM arg) {
     if(wcsstr(name,L"LWJGL")==nullptr && wcsstr(name,L"GLFW")==nullptr) return TRUE;
     wchar_t title[1024]{}; if(!GetWindowTextW(window,title,1024)) return TRUE;
     std::wstring lower=title; for(auto& c:lower)c=static_cast<wchar_t>(towlower(c));
-    if(lower.find(L"minecraft")==std::wstring::npos && lower.find(L"lunar client")==std::wstring::npos && lower.find(L"badlion")==std::wstring::npos) return TRUE;
+    if(lower.find(L"minecraft")==std::wstring::npos && lower.find(L"lunar client")==std::wstring::npos && lower.find(L"badlion")==std::wstring::npos && lower.find(L"cheatbreaker")==std::wstring::npos && lower.find(L"cmclient")==std::wstring::npos) return TRUE;
     DWORD pid=0; GetWindowThreadProcessId(window,&pid); if(!pid) return TRUE;
     Handle process{OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION,FALSE,pid)}; if(!process.value) return TRUE;
     wchar_t image[32768]{}; DWORD length=32768;

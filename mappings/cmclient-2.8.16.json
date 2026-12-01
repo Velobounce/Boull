@@ -1,0 +1,16 @@
+{
+  "client": "CMCLIENT 1.8.9 (2.8.16/d306514/beta)",
+  "jar_sha256": "59515a2977c5fa1ced2cbd3c28a253087515a7a1baa8c0b23c26198f4d6c312b",
+  "source": "cmlauncher/offline/versions/cmpack_1.8.9/cmpack_1.8.9.jar",
+  "regenerate": "javap -p -c -s -classpath <jar> iE An Er; confirm all descriptors and behavioral xrefs below before updating.",
+  "fields": {
+    "singleton": "iE.Gv:LiE; static, read by singleton accessor",
+    "world": "iE.FX:LnD; world load q(nD), block lookup nD.f(OK)",
+    "player": "iE.GB:LjC; attack gW invokes jC.iW and nx.w(Er,zY)",
+    "screen": "iE.Gp:LkR; display-screen method q(kR) stores argument and handles focus",
+    "leftClickCounter": "iE.GF:I; gW checks >0 and writes 10 on miss; c(boolean) clears it",
+    "debugFPS": "iE.GR:I static; gm publishes frame count each 1000 ms",
+    "jumpTicks": "An.aUf:I; iJ decrements, checks on-ground jump, writes 10 after Bc() and zero when not jumping",
+    "itemInUse": "Er.bhM:LHL; w(HL,int) sets item and duration bif; Hm calls HL.w(world,player,duration)"
+  }
+}

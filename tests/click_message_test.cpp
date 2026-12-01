@@ -47,6 +47,21 @@ int main(){
         if(downEvents<45){std::cerr<<"High-rate right click throttled\n";return 18;}
         if(fast.Update(start+1001ms,true,true,true,ItemUseState::Active,20ms,10ms)==RightClickAction::Up)return 19;
     }
+    for(int rate : {14,30,46}){
+        RightClickGuard paced;int downs=0;
+        const auto interval=std::chrono::duration_cast<RightClickGuard::Clock::duration>(std::chrono::duration<double>(1.0/rate));
+        for(int ms=0;ms<10000;++ms){
+            const auto action=paced.Update(start+std::chrono::milliseconds(ms),true,true,true,ItemUseState::Idle,interval,RightClickGuard::ProbeHold(interval));
+            if(action==RightClickAction::Down)++downs;
+        }
+        if(downs<rate*9||downs>rate*10){std::cerr<<"Right click rate regression at "<<rate<<": "<<downs<<"/10s\n";return 20;}
+    }
+    {
+        auto deadline=start+33ms;
+        const auto advanced=ClickTiming::AdvanceDeadline(deadline,start+35ms,33ms);
+        if(advanced!=start+66ms)return 21;
+        if(ClickTiming::AdvanceDeadline(deadline,start+100ms,33ms)!=start+133ms)return 22;
+    }
     guard.Reset();if(guard.Update(start,true,true,true,ItemUseState::Unknown,period)!=RightClickAction::None){std::cerr<<"Unknown item state was not handled safely\n";return 8;}
     guard.Reset();
     if(guard.Update(start,true,true,true,ItemUseState::Active,period)!=RightClickAction::Down||
@@ -57,6 +72,35 @@ int main(){
         const auto interval=ClickTiming::Next<std::chrono::steady_clock>(10,14,rng,smooth,targetRate,remaining,initialized);
         const double seconds=std::chrono::duration<double>(interval).count();
         if(seconds+1e-8<1.0/14.0||seconds-1e-8>1.0/10.0){std::cerr<<"Click interval outside CPS range\n";return 5;}
+    }
+    {
+        ClickTiming::BandSequence bands;std::array<bool,31> seen{};std::mt19937 seeded(77);
+        for(int i=0;i<1000;++i){
+            auto interval=bands.Next<std::chrono::steady_clock>(10,30,seeded);
+            const double rate=1.0/std::chrono::duration<double>(interval).count();
+            if(rate<9.999||rate>30.001)return 23;
+            seen[static_cast<int>(std::lround(rate))]=true;
+        }
+        for(int i=10;i<=30;++i)if(!seen[i]){std::cerr<<"CPS band was starved: "<<i<<"\n";return 24;}
+        auto fixed=bands.Next<std::chrono::steady_clock>(30,30,seeded);
+        if(std::abs(std::chrono::duration<double>(fixed).count()-1.0/30)>1e-7)return 25;
+    }
+    {
+        ClickTiming::BandSequence leftBands,rightBands;
+        std::mt19937 leftSeed(19),rightSeed(31);RightClickGuard rightGuard;
+        auto leftInterval=leftBands.Next<std::chrono::steady_clock>(16,27,leftSeed);
+        auto rightInterval=rightBands.Next<std::chrono::steady_clock>(16,27,rightSeed);
+        auto next=start+leftInterval;
+        int l=0,r=0,loL=50,hiL=0,loR=50,hiR=0;
+        for(int ms=0;ms<60000;++ms){
+            const auto now=start+std::chrono::milliseconds(ms);
+            if(now>=next){++l;next=ClickTiming::AdvanceDeadline(next,now,leftBands.Next<std::chrono::steady_clock>(16,27,leftSeed));}
+            const auto action=rightGuard.Update(now,true,true,true,ItemUseState::Idle,rightInterval,RightClickGuard::ProbeHold(rightInterval));
+            if(action==RightClickAction::Down){++r;rightInterval=rightBands.Next<std::chrono::steady_clock>(16,27,rightSeed);}
+            if(ms%1000==999){loL=(std::min)(loL,l);hiL=(std::max)(hiL,l);loR=(std::min)(loR,r);hiR=(std::max)(hiR,r);l=r=0;}
+        }
+        if(loL>17||hiL<26||loR>17||hiR<26){std::cerr<<"16-27 distribution concentrated: left "<<loL<<"-"<<hiL<<", right "<<loR<<"-"<<hiR<<"\n";return 26;}
+        std::cout<<"PASS: scheduled 16-27 CPS windows: left "<<loL<<"-"<<hiL<<", right "<<loR<<"-"<<hiR<<"\n";
     }
     for(float yaw : {-0.18f,0.0f,0.18f}) for(float pitch : {-0.14f,0.0f,0.14f}) {
         AnimeUI::g_tilt_yaw=yaw;AnimeUI::g_tilt_pitch=pitch;
@@ -74,8 +118,9 @@ int main(){
     game=CreateWindowW(wc.lpszClassName,L"test",WS_OVERLAPPED,0,0,100,100,nullptr,nullptr,app,nullptr);
     if(!game)return 2;
     Click(false);Click(true);Click(true,false);ReleaseRightClick();
+    moduleSettings.breakBlocks=true;ClickCheatBreakerLeft(true);ClickCheatBreakerLeft(false);
     MSG msg{};while(PeekMessageW(&msg,game,0,0,PM_REMOVE))DispatchMessageW(&msg);
-    const std::vector<UINT> expected={WM_LBUTTONDOWN,WM_LBUTTONUP,WM_RBUTTONDOWN,WM_RBUTTONUP,WM_RBUTTONDOWN,WM_RBUTTONUP};
+    const std::vector<UINT> expected={WM_LBUTTONDOWN,WM_LBUTTONUP,WM_RBUTTONDOWN,WM_RBUTTONUP,WM_RBUTTONDOWN,WM_RBUTTONUP,WM_LBUTTONUP,WM_LBUTTONDOWN,WM_LBUTTONDOWN,WM_LBUTTONUP};
     const bool ok=received==expected;
     DestroyWindow(game);UnregisterClassW(wc.lpszClassName,app);
     if(!ok){std::cerr<<"Unexpected mouse message sequence\n";return 3;}

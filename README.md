@@ -13,8 +13,9 @@ E não, não tem trojan nem hideclan e target. 😂
 | **Lunar Client** | Java 1.8.9 | 1.8.9 | Suportado |
 | **Badlion Client** | Java 1.8.9 | 1.8.9 | Suportado |
 | **Silent Client** | Java 1.8.9 | **Beta 3.1** | Suportado |
-| **CheatBreaker** | Java 1.8.9 | 1.8.9 | Validado na build local |
+| **CheatBreaker** | Java 1.8.9 | 1.8.9 | Suportado |
+| **CMClient** | Java 1.8.9 | **2.8.16 beta · d306514** | Suportado |
 
-> **CheatBreaker:** integração e correções de CPS validadas no jogo; estarão disponíveis na próxima release.
+> **Novos na v0.2.7:** CheatBreaker e CMClient, com mappings próprios e correções de CPS para AutoClicker e RightClicker.
 >
 > **Silent Client:** mantenha o **HitDelayFix** ativado junto do AutoClicker para evitar as falhas de ataque observadas nos testes.
