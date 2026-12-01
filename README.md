@@ -15,6 +15,3 @@ E não, não tem trojan nem hideclan e target. 😂
 | **Silent Client** | **Beta 3.1** | Suportado |
 | **CheatBreaker** | 1.8.9 | Suportado |
 | **CMClient** | **2.8.16 beta · d306514** | Suportado |
-
->
-> **Silent Client e CheatBreaker:** mantenha o **HitDelayFix** ativado junto do AutoClicker para evitar as falhas de ataque.
