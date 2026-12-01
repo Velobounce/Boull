@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(AutoClickV VERSION 0.2.8 LANGUAGES CXX RC)
+project(AutoClickV VERSION 0.2.9 LANGUAGES CXX RC)
 if(NOT WIN32 OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
   message(FATAL_ERROR "AutoClickV requer Windows x64")
 endif()

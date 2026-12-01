@@ -47,7 +47,7 @@ int main(){
         if(downEvents<45){std::cerr<<"High-rate right click throttled\n";return 18;}
         if(fast.Update(start+1001ms,true,true,true,ItemUseState::Active,20ms,10ms)==RightClickAction::Up)return 19;
     }
-    for(int rate : {14,30,46}){
+    for(int rate : {14,30,40,46,50}){
         RightClickGuard paced;int downs=0;
         const auto interval=std::chrono::duration_cast<RightClickGuard::Clock::duration>(std::chrono::duration<double>(1.0/rate));
         for(int ms=0;ms<10000;++ms){
@@ -102,6 +102,22 @@ int main(){
         if(loL>17||hiL<26||loR>17||hiR<26){std::cerr<<"16-27 distribution concentrated: left "<<loL<<"-"<<hiL<<", right "<<loR<<"-"<<hiR<<"\n";return 26;}
         std::cout<<"PASS: scheduled 16-27 CPS windows: left "<<loL<<"-"<<hiL<<", right "<<loR<<"-"<<hiR<<"\n";
     }
+    // Exercise the production selectors for the two legacy mapping profiles.
+    for(const Mapping* profile:{&mappings[0],&mappings[1]}){
+        activeMapping=profile;if(!IsPacedMapping())return 27;
+        moduleSettings.leftMin=30;moduleSettings.leftMax=40;
+        leftBands.Reset();std::array<bool,41> seenRates{};
+        for(int i=0;i<900;++i){
+            const double rate=1.0/std::chrono::duration<double>(NextLeftInterval()).count();
+            if(rate<29.999||rate>40.001)return 28;
+            seenRates[static_cast<int>(std::lround(rate))]=true;
+        }
+        if(!seenRates[30]||!seenRates[40])return 29;
+        moduleSettings.leftMin=moduleSettings.leftMax=40;
+        if(std::abs(std::chrono::duration<double>(NextLeftInterval()).count()-0.025)>1e-7)return 30;
+    }
+    activeMapping=nullptr;
+    moduleSettings.leftMin=10;moduleSettings.leftMax=14;
     for(float yaw : {-0.18f,0.0f,0.18f}) for(float pitch : {-0.14f,0.0f,0.14f}) {
         AnimeUI::g_tilt_yaw=yaw;AnimeUI::g_tilt_pitch=pitch;
         for(ImVec2 point : {ImVec2(100,100),ImVec2(410,270),ImVec2(700,450)}) {
@@ -118,7 +134,7 @@ int main(){
     game=CreateWindowW(wc.lpszClassName,L"test",WS_OVERLAPPED,0,0,100,100,nullptr,nullptr,app,nullptr);
     if(!game)return 2;
     Click(false);Click(true);Click(true,false);ReleaseRightClick();
-    moduleSettings.breakBlocks=true;ClickCheatBreakerLeft(true);ClickCheatBreakerLeft(false);
+    moduleSettings.breakBlocks=true;ClickHeldLeft(true);ClickHeldLeft(false);
     MSG msg{};while(PeekMessageW(&msg,game,0,0,PM_REMOVE))DispatchMessageW(&msg);
     const std::vector<UINT> expected={WM_LBUTTONDOWN,WM_LBUTTONUP,WM_RBUTTONDOWN,WM_RBUTTONUP,WM_RBUTTONDOWN,WM_RBUTTONUP,WM_LBUTTONUP,WM_LBUTTONDOWN,WM_LBUTTONDOWN,WM_LBUTTONUP};
     const bool ok=received==expected;

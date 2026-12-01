@@ -65,8 +65,8 @@ std::chrono::steady_clock::time_point nextFpsCheck{};
 std::chrono::steady_clock::time_point nextItemUseCheck{};
 ItemUseState cachedItemUse=ItemUseState::Unknown;
 bool cachedWorldReady=false;
-ClickTiming::BandSequence cheatBreakerBands,cheatBreakerRightBands;
-std::chrono::steady_clock::duration cheatBreakerRightPeriod{};
+ClickTiming::BandSequence leftBands,rightBands;
+std::chrono::steady_clock::duration rightPeriod{};
 std::chrono::steady_clock::time_point dispatchSampleStart{};
 int leftDispatched=0,rightDispatched=0;
 void RecordDispatch(bool right){if(right)++rightDispatched;else ++leftDispatched;}
@@ -86,7 +86,8 @@ constexpr Mapping mappings[]={
 #include "cheatbreaker_mapping.inc"
 #include "cmclient_mapping.inc"
 };
-bool IsPacedMapping(){return activeMapping&&activeMapping->pacedInput;}
+// All resolved profiles share the corrected input scheduler.
+bool IsPacedMapping(){return activeMapping!=nullptr;}
 bool ClearException(){if(!env->ExceptionCheck())return false;env->ExceptionClear();return true;}
 void ResetJumpMapping(){if(jumpPlayerClass&&env)env->DeleteGlobalRef(jumpPlayerClass);jumpPlayerClass=nullptr;jumpTicks=nullptr;}
 void ResetUseMapping(){if(usePlayerClass&&env)env->DeleteGlobalRef(usePlayerClass);usePlayerClass=nullptr;itemInUseField=nullptr;moduleSettings.rightGuardAvailable=false;cachedItemUse=ItemUseState::Unknown;rightClickGuard.Reset();}
@@ -178,7 +179,7 @@ void ResetJumpDelay(){
 void Click(bool right,bool releaseAfterDown=true){POINT pt{};if(!GetCursorPos(&pt)||!ScreenToClient(game,&pt))return;const LPARAM pos=MAKELPARAM(static_cast<short>(pt.x),static_cast<short>(pt.y));if(PostMessageW(game,right?WM_RBUTTONDOWN:WM_LBUTTONDOWN,right?MK_RBUTTON:MK_LBUTTON,pos))RecordDispatch(right);if(releaseAfterDown)PostMessageW(game,right?WM_RBUTTONUP:WM_LBUTTONUP,0,pos);}
 // Repeating DOWN without UP leaves an unchanged button state in some clients.
 // UP/DOWN ends in the physical held state and retains block breaking.
-void ClickCheatBreakerLeft(bool held){
+void ClickHeldLeft(bool held){
  POINT pt{};if(!GetCursorPos(&pt)||!ScreenToClient(game,&pt))return;
  const LPARAM pos=MAKELPARAM(static_cast<short>(pt.x),static_cast<short>(pt.y));
  if(held&&moduleSettings.breakBlocks){
@@ -252,7 +253,7 @@ BOOL CALLBACK FindGame(HWND window,LPARAM){if(!IsWindowVisible(window))return TR
 void UpdateMouseBind(bool down,bool focused){if(down&&!mouseBindWasDown&&!capturingBind&&focused)leftEnabled=!leftEnabled;mouseBindWasDown=down;}
 constexpr bool LeftClickTriggered(bool held,bool onlyWhileHolding){return held||!onlyWhileHolding;}
 std::chrono::steady_clock::duration NextLeftInterval(){
- if(IsPacedMapping())return cheatBreakerBands.Next<std::chrono::steady_clock>(moduleSettings.leftMin,moduleSettings.leftMax,clickRng);
+ if(IsPacedMapping())return leftBands.Next<std::chrono::steady_clock>(moduleSettings.leftMin,moduleSettings.leftMax,clickRng);
  return ClickTiming::Next<std::chrono::steady_clock>(moduleSettings.leftMin,moduleSettings.leftMax,clickRng,smoothCps,targetCps,targetClicks,cpsInitialized);
 }
 void Tick(){const auto now=std::chrono::steady_clock::now();
@@ -289,7 +290,7 @@ void Tick(){const auto now=std::chrono::steady_clock::now();
    wchar_t windowClass[64]{};
    if(GetClassNameW(game,windowClass,64) && wcscmp(windowClass,L"SDL_app")==0)
        ClickLocalLeft(game,moduleSettings.onlyWhileHolding);
-   else if(IsPacedMapping())ClickCheatBreakerLeft(heldLeft);
+   else if(IsPacedMapping())ClickHeldLeft(heldLeft);
    else Click(false,!moduleSettings.breakBlocks||!heldLeft);
 #endif
    const auto interval=NextLeftInterval();
@@ -305,15 +306,14 @@ void Tick(){const auto now=std::chrono::steady_clock::now();
   const auto interval=[&]{const double rate=std::uniform_real_distribution<double>(moduleSettings.rightMin,moduleSettings.rightMax)(clickRng);return std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(1.0/rate));};
   wchar_t windowClass[64]{};
   const bool sdl=GetClassNameW(game,windowClass,64) && wcscmp(windowClass,L"SDL_app")==0;
-  const bool cheatBreaker=IsPacedMapping();
-  if(cheatBreaker&&cheatBreakerRightPeriod==std::chrono::steady_clock::duration{})
-      cheatBreakerRightPeriod=cheatBreakerRightBands.Next<std::chrono::steady_clock>(moduleSettings.rightMin,moduleSettings.rightMax,clickRng);
-  const auto period=cheatBreaker ? cheatBreakerRightPeriod : interval();
-  const auto hold=sdl ? period/2 : cheatBreaker ? RightClickGuard::ProbeHold(period) :
-      std::chrono::duration_cast<RightClickGuard::Clock::duration>(std::chrono::milliseconds(70));
+  const bool paced=IsPacedMapping();
+  if(paced&&rightPeriod==std::chrono::steady_clock::duration{})
+      rightPeriod=rightBands.Next<std::chrono::steady_clock>(moduleSettings.rightMin,moduleSettings.rightMax,clickRng);
+  const auto period=paced ? rightPeriod : interval();
+  const auto hold=RightClickGuard::ProbeHold(period);
   const auto action=rightClickGuard.Update(now,true,true,true,cachedItemUse,period,hold);
-  if(cheatBreaker&&action==RightClickAction::Down&&cachedItemUse==ItemUseState::Idle)
-      cheatBreakerRightPeriod=cheatBreakerRightBands.Next<std::chrono::steady_clock>(moduleSettings.rightMin,moduleSettings.rightMax,clickRng);
+  if(paced&&action==RightClickAction::Down&&cachedItemUse==ItemUseState::Idle)
+      rightPeriod=rightBands.Next<std::chrono::steady_clock>(moduleSettings.rightMin,moduleSettings.rightMax,clickRng);
   if(sdl) {
       // Preserve the physical hold while food, bows or other held items are active.
       if(action==RightClickAction::Down && cachedItemUse==ItemUseState::Idle)
@@ -322,7 +322,7 @@ void Tick(){const auto now=std::chrono::steady_clock::now();
       if(action==RightClickAction::Down)Click(true,false);
       else if(action==RightClickAction::Up)ReleaseRightClick();
   }
- }else {rightClickGuard.Reset();cheatBreakerRightPeriod={};cachedItemUse=ItemUseState::Unknown;nextItemUseCheck={};}
+ }else {rightClickGuard.Reset();rightPeriod={};cachedItemUse=ItemUseState::Unknown;nextItemUseCheck={};}
 }
 void RegisterClickerKey(HWND w,UINT key){
     if(hotkeyRegistered)UnregisterHotKey(w,1);hotkeyRegistered=false;
