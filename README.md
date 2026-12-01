@@ -8,13 +8,13 @@ E não, não tem trojan nem hideclan e target. 😂
 
 ## Clients suportados
 
-| Client | Minecraft | Versão do client | Compatibilidade |
-| :--- | :---: | :--- | :--- |
-| **Lunar Client** | Java 1.8.9 | 1.8.9 | Suportado |
-| **Badlion Client** | Java 1.8.9 | 1.8.9 | Suportado |
-| **Silent Client** | Java 1.8.9 | **Beta 3.1** | Suportado |
-| **CheatBreaker** | Java 1.8.9 | 1.8.9 | Suportado |
-| **CMClient** | Java 1.8.9 | **2.8.16 beta · d306514** | Suportado |
+| Client | Versão do client | Compatibilidade |
+| :--- | :--- | :--- |
+| **Lunar Client** | 1.8.9 | Suportado |
+| **Badlion Client** | 1.8.9 | Suportado |
+| **Silent Client** | **Beta 3.1** | Suportado |
+| **CheatBreaker** | 1.8.9 | Suportado |
+| **CMClient** | **2.8.16 beta · d306514** | Suportado |
 
 > **Novos na v0.2.7:** CheatBreaker e CMClient, com mappings próprios e correções de CPS para AutoClicker e RightClicker.
 >
