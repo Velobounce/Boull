@@ -4,7 +4,7 @@
 
 Autoclick público pra P4Free, rankup, factions, bedwars e etc. 
 
-E não, não tem trojan nem hideclan e target. 😂
+E não, não tem trojan, hideclan e target. 😂
 
 ## Clients suportados
 
