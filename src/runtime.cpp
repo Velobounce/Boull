@@ -161,6 +161,11 @@ void ResetDelay(){
  if(!error&&w&&p&&!s){env->SetIntField(mc,delay,0);ClearException();}
  if(s)env->DeleteLocalRef(s);if(p)env->DeleteLocalRef(p);if(w)env->DeleteLocalRef(w);env->DeleteLocalRef(mc);
 }
+// Recover from misses while AutoClicker is actively producing input.
+// HitDelayFix additionally provides this behavior without AutoClicker.
+void MaintainAttackDelay(bool autoClickActive=false){
+ if(delayEnabled||autoClickActive)ResetDelay();
+}
 void ResetJumpDelay(){
  if(!minecraft||!env||!jumpTicks||!jumpPlayerClass)return;
  jobject mc=env->GetStaticObjectField(minecraft,instance);if(ClearException()||!mc)return;
@@ -270,11 +275,14 @@ void Tick(){const auto now=std::chrono::steady_clock::now();
  const bool heldRight=(GetAsyncKeyState(VK_RBUTTON)&0x8000)!=0;
  const bool leftTriggered=LeftClickTriggered(heldLeft,moduleSettings.onlyWhileHolding);
  const bool needWorld=(leftEnabled&&leftTriggered&&moduleSettings.inventory)||(rightEnabled&&heldRight);
- if(now>=nextJavaCheck){cachedWorldReady=IsWorldReady();nextJavaCheck=now+std::chrono::milliseconds(50);if(delayEnabled)ResetDelay();if(jumpEnabled)ResetJumpDelay();}
+ if(now>=nextJavaCheck){cachedWorldReady=IsWorldReady();nextJavaCheck=now+std::chrono::milliseconds(50);if(jumpEnabled)ResetJumpDelay();}
  const bool inWorld=!needWorld||cachedWorldReady;
- if(leftEnabled&&leftTriggered&&(!moduleSettings.inventory||inWorld)){
+ const bool leftActive=leftEnabled&&leftTriggered&&(!moduleSettings.inventory||inWorld);
+ MaintainAttackDelay(leftActive);
+ if(leftActive){
   if(nextLeft==std::chrono::steady_clock::time_point{})nextLeft=now+NextLeftInterval();
   if(now>=nextLeft){
+   MaintainAttackDelay(true);
 #ifdef BOULL_LOCAL_PANEL
    ClickLocalLeft(game,moduleSettings.onlyWhileHolding);
 #else

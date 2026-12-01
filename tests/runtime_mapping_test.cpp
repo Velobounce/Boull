@@ -69,6 +69,18 @@ int main(){
     jobject obfMc=testEnv->GetStaticObjectField(obfuscated,instance);jobject obfPlayer=testEnv->GetObjectField(obfMc,player);jclass obfItemClass=testEnv->FindClass("zx");
     jobject obfItem=testEnv->NewObject(obfItemClass,testEnv->GetMethodID(obfItemClass,"<init>","()V"));testEnv->SetObjectField(obfPlayer,itemInUseField,obfItem);
     if(ReadItemUseState()!=ItemUseState::Active){std::cerr<<"Obfuscated active item use was not detected\n";return 33;}
+    // A miss re-arms the delay while waiting for the next scheduled click.
+    // AutoClicker handles misses independently; an inactive clicker preserves delay.
+    delayEnabled=false;
+    testEnv->SetIntField(obfMc,delay,10);MaintainAttackDelay();
+    if(testEnv->GetIntField(obfMc,delay)!=10)return 51;
+    for(int miss=0;miss<5;++miss){
+        testEnv->SetIntField(obfMc,delay,10);MaintainAttackDelay(true);
+        if(testEnv->GetIntField(obfMc,delay)!=0)return 52;
+    }
+    delayEnabled=true;testEnv->SetIntField(obfMc,delay,10);MaintainAttackDelay();
+    if(testEnv->GetIntField(obfMc,delay)!=0)return 53;
+    delayEnabled=false;
     const std::string cbName=std::string(mappings[2].cls).substr(1,std::string(mappings[2].cls).size()-2);
     jclass cb=testEnv->FindClass(cbName.c_str());
     if(!cb||!TryMapping(cb,mappings[2])||!debugFpsField||testEnv->GetStaticIntField(cb,debugFpsField)!=177)return 43;
@@ -77,6 +89,16 @@ int main(){
     jobject cbMc=testEnv->GetStaticObjectField(cb,instance),cbPlayer=testEnv->GetObjectField(cbMc,player);
     ResetDelay();ResetJumpDelay();
     if(testEnv->GetIntField(cbMc,delay)!=0||testEnv->GetIntField(cbPlayer,jumpTicks)!=0)return 45;
+    delayEnabled=false;
+    for(int miss=0;miss<5;++miss){
+        testEnv->SetIntField(cbMc,delay,10);MaintainAttackDelay(true);
+        if(testEnv->GetIntField(cbMc,delay)!=0)return 54;
+    }
+    jobject cbWorld=testEnv->GetObjectField(cbMc,world);
+    testEnv->SetObjectField(cbMc,world,nullptr);testEnv->SetIntField(cbMc,delay,10);
+    MaintainAttackDelay(true);if(testEnv->GetIntField(cbMc,delay)!=10)return 55;
+    testEnv->SetObjectField(cbMc,world,cbWorld);testEnv->DeleteLocalRef(cbWorld);
+    delayEnabled=false;
     testEnv->DeleteLocalRef(cbPlayer);testEnv->DeleteLocalRef(cbMc);testEnv->DeleteLocalRef(cb);
     jclass cm=testEnv->FindClass("iE");
     if(!cm||!TryMapping(cm,mappings[3])||!IsPacedMapping()||!debugFpsField||testEnv->GetStaticIntField(cm,debugFpsField)!=188)return 46;
@@ -90,7 +112,7 @@ int main(){
     testEnv->SetObjectField(cmPlayer,itemInUseField,cmItem);if(ReadItemUseState()!=ItemUseState::Active)return 49;
     jobject cmScreen=testEnv->NewObject(cmScreenClass,testEnv->GetMethodID(cmScreenClass,"<init>","()V"));
     testEnv->SetObjectField(cmMc,screen,cmScreen);testEnv->SetIntField(cmMc,delay,7);testEnv->SetIntField(cmPlayer,jumpTicks,7);
-    ResetDelay();ResetJumpDelay();
+    MaintainAttackDelay(true);ResetJumpDelay();
     if(IsWorldReady()||testEnv->GetIntField(cmMc,delay)!=7||testEnv->GetIntField(cmPlayer,jumpTicks)!=7)return 50;
     for(jobject ref:{cmScreen,cmItem,static_cast<jobject>(cmScreenClass),static_cast<jobject>(cmItemClass),cmPlayer,cmMc,static_cast<jobject>(cm)})testEnv->DeleteLocalRef(ref);
     ResetFields();testEnv->DeleteLocalRef(obfItem);testEnv->DeleteLocalRef(obfItemClass);testEnv->DeleteLocalRef(obfPlayer);testEnv->DeleteLocalRef(obfMc);testEnv->DeleteLocalRef(obfuscated);testEnv->DeleteLocalRef(testItem);testEnv->DeleteLocalRef(itemClass);testEnv->DeleteLocalRef(testPlayer);testEnv->DeleteLocalRef(openScreen);testEnv->DeleteLocalRef(screenClass);testEnv->DeleteLocalRef(object);testEnv->DeleteLocalRef(cls);
