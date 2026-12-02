@@ -57,11 +57,12 @@ jobs:
           }
           gh release upload v0.2.13 build/Release/Boull.exe build/Release/SHA256SUMS.txt --repo "$env:GITHUB_REPOSITORY" --clobber
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $json = gh api "repos/$env:GITHUB_REPOSITORY/releases"
+          $verifyDir = Join-Path $env:RUNNER_TEMP 'boull-release-verify'
+          New-Item -ItemType Directory -Path $verifyDir -Force | Out-Null
+          gh release download v0.2.13 --repo "$env:GITHUB_REPOSITORY" --pattern Boull.exe --dir "$verifyDir" --clobber
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $release = $json | ConvertFrom-Json | Where-Object tag_name -eq 'v0.2.13'
-          $asset = $release.assets | Where-Object name -eq 'Boull.exe'
-          $expected = 'sha256:' + (Get-FileHash build/Release/Boull.exe).Hash.ToLowerInvariant()
-          if ($asset.digest -ne $expected) { throw 'Uploaded executable SHA-256 mismatch' }
+          $expected = (Get-FileHash build/Release/Boull.exe -Algorithm SHA256).Hash
+          $actual = (Get-FileHash (Join-Path $verifyDir 'Boull.exe') -Algorithm SHA256).Hash
+          if ($actual -ne $expected) { throw 'Uploaded executable SHA-256 mismatch' }
           gh release edit v0.2.13 --repo "$env:GITHUB_REPOSITORY" --draft=false --latest
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
