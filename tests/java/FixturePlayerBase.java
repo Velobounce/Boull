@@ -1,0 +1,1 @@
+public class FixturePlayerBase {private com.mojang.authlib.GameProfile profile;public FixturePlayerBase(){this("Offline_1");}public FixturePlayerBase(String n){profile=new com.mojang.authlib.GameProfile(n);}public com.mojang.authlib.GameProfile profile(){return profile;}}

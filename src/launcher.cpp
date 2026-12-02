@@ -12,35 +12,15 @@
 int RunLocalBoull(HWND gameWindow);
 
 namespace {
-BOOL CALLBACK FindSilent(HWND window, LPARAM result) {
-    if (!IsWindowVisible(window)) return TRUE;
-    wchar_t cls[64]{}, title[256]{};
-    if (!GetClassNameW(window, cls, 64) || wcscmp(cls, L"SDL_app") ||
-        !GetWindowTextW(window, title, 256) ||
-        std::wstring(title).rfind(L"Silent Client 1.8.9 (", 0) != 0) return TRUE;
-    DWORD pid{};
-    GetWindowThreadProcessId(window, &pid);
-    HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
-    if (!process) return TRUE;
-    wchar_t file[32768]{};
-    DWORD size = 32768;
-    BOOL ok = QueryFullProcessImageNameW(process, 0, file, &size);
-    CloseHandle(process);
-    if (!ok) return TRUE;
-    auto name = std::filesystem::path(file).filename();
-    if (_wcsicmp(name.c_str(), L"javaw.exe") && _wcsicmp(name.c_str(), L"java.exe")) return TRUE;
-    *reinterpret_cast<HWND*>(result) = window;
-    return FALSE;
-}
 struct Handle { HANDLE value{}; ~Handle(){if(value && value!=INVALID_HANDLE_VALUE) CloseHandle(value);} };
 struct Target { HWND window{}; DWORD pid{}; };
 BOOL CALLBACK FindGame(HWND window, LPARAM arg) {
     if(!IsWindowVisible(window)) return TRUE;
     wchar_t name[128]{}; if(!GetClassNameW(window,name,128)) return TRUE;
-    if(wcsstr(name,L"LWJGL")==nullptr && wcsstr(name,L"GLFW")==nullptr) return TRUE;
+    if(wcsstr(name,L"LWJGL")==nullptr && wcsstr(name,L"GLFW")==nullptr && wcscmp(name,L"SDL_app")) return TRUE;
     wchar_t title[1024]{}; if(!GetWindowTextW(window,title,1024)) return TRUE;
     std::wstring lower=title; for(auto& c:lower)c=static_cast<wchar_t>(towlower(c));
-    if(lower.find(L"minecraft")==std::wstring::npos && lower.find(L"lunar client")==std::wstring::npos && lower.find(L"badlion")==std::wstring::npos && lower.find(L"cheatbreaker")==std::wstring::npos && lower.find(L"cmclient")==std::wstring::npos) return TRUE;
+    if(lower.find(L"minecraft")==std::wstring::npos && lower.find(L"lunar client")==std::wstring::npos && lower.find(L"badlion")==std::wstring::npos && lower.find(L"cheatbreaker")==std::wstring::npos && lower.find(L"cmclient")==std::wstring::npos && lower.find(L"silent client")==std::wstring::npos) return TRUE;
     DWORD pid=0; GetWindowThreadProcessId(window,&pid); if(!pid) return TRUE;
     Handle process{OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION,FALSE,pid)}; if(!process.value) return TRUE;
     wchar_t image[32768]{}; DWORD length=32768;
@@ -49,6 +29,16 @@ BOOL CALLBACK FindGame(HWND window, LPARAM arg) {
     auto& targets=*reinterpret_cast<std::vector<Target>*>(arg);
     for(const auto& target:targets) if(target.pid==pid) return TRUE;
     targets.push_back({window,pid}); return TRUE;
+}
+enum class RuntimeState { Absent, Loaded, Unavailable };
+RuntimeState CheckRuntime(DWORD pid){
+ HANDLE raw=INVALID_HANDLE_VALUE;
+ for(int attempt=0;attempt<3;++attempt){raw=CreateToolhelp32Snapshot(TH32CS_SNAPMODULE|TH32CS_SNAPMODULE32,pid);if(raw!=INVALID_HANDLE_VALUE||GetLastError()!=ERROR_BAD_LENGTH)break;}
+ Handle snapshot{raw};if(raw==INVALID_HANDLE_VALUE)return RuntimeState::Unavailable;
+ MODULEENTRY32W entry{};entry.dwSize=sizeof(entry);
+ if(!Module32FirstW(raw,&entry))return RuntimeState::Unavailable;
+ do {if(!_wcsicmp(entry.szModule,L"BoullRuntime.dll"))return RuntimeState::Loaded;}while(Module32NextW(raw,&entry));
+ return GetLastError()==ERROR_NO_MORE_FILES?RuntimeState::Absent:RuntimeState::Unavailable;
 }
 LPTHREAD_START_ROUTINE RemoteLoader(DWORD pid) {
     HMODULE kernel=GetModuleHandleW(L"kernel32.dll");
@@ -88,22 +78,26 @@ int WINAPI wWinMain(HINSTANCE,HINSTANCE,PWSTR,int) {
     if(postUpdate)CleanupUpdateCommand(argc,argv);
     LocalFree(argv);
     if(!postUpdate){std::wstring updateError;const auto result=CheckForUpdate(updateError);if(result==UpdateCheck::Started)return 0;if(result==UpdateCheck::Failed)MessageBoxW(nullptr,updateError.c_str(),L"Boull — Update",MB_OK|MB_ICONWARNING);}
-    HWND silent{};
-    EnumWindows(FindSilent, reinterpret_cast<LPARAM>(&silent));
-
     std::vector<Target> targets;
-    if(silent) {
-        DWORD pid{};
-        GetWindowThreadProcessId(silent,&pid);
-        if(pid)targets.push_back({silent,pid});
-    }
     if(!EnumWindows(FindGame,reinterpret_cast<LPARAM>(&targets))||targets.empty()){MessageBoxW(nullptr,L"Open Minecraft Java and try again.",L"Boull",MB_OK|MB_ICONWARNING);return 1;}
 
     const auto resource=ExtractEmbeddedRuntime();
     if(!resource.error.empty()){MessageBoxW(nullptr,resource.error.c_str(),L"Boull",MB_OK|MB_ICONERROR);return 1;}
-    std::wstring error;
-    if(!Attach(targets.front().pid,resource.path,error)){MessageBoxW(nullptr,error.c_str(),L"Boull",MB_OK|MB_ICONERROR);return 1;}
-    return 0;
+    bool unavailable=false;
+    for(const auto& candidate:targets){
+        const auto mutexName=L"Local\\Boull.Attach."+std::to_wstring(candidate.pid);
+        Handle mutex{CreateMutexW(nullptr,FALSE,mutexName.c_str())};if(!mutex.value){unavailable=true;continue;}
+        const auto wait=WaitForSingleObject(mutex.value,0);if(wait!=WAIT_OBJECT_0&&wait!=WAIT_ABANDONED){unavailable=true;continue;}
+        struct Unlock {HANDLE value;~Unlock(){ReleaseMutex(value);}} unlock{mutex.value};
+        const auto state=CheckRuntime(candidate.pid);
+        if(state==RuntimeState::Loaded)continue;
+        if(state==RuntimeState::Unavailable){unavailable=true;continue;}
+        std::wstring error;
+        if(!Attach(candidate.pid,resource.path,error)){MessageBoxW(nullptr,error.c_str(),L"Boull",MB_OK|MB_ICONERROR);return 1;}
+        return 0;
+    }
+    MessageBoxW(nullptr,unavailable?L"Could not inspect an available Minecraft instance. Check permission levels or wait for the other launcher.":L"Boull is already loaded in every open Minecraft instance. Open another Minecraft to load a second Boull.",L"Boull",MB_OK|MB_ICONINFORMATION);
+    return unavailable?1:0;
 }
 
 

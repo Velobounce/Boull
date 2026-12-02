@@ -1,1 +1,1 @@
-public class Er extends An { public HL bhM; }
+public class Er extends An { public HL bhM; private com.mojang.authlib.GameProfile profile;public Er(){this("Offline_1");}public Er(String n){profile=new com.mojang.authlib.GameProfile(n);}public com.mojang.authlib.GameProfile nx(){return profile;} }

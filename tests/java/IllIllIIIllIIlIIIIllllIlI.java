@@ -1,1 +1,1 @@
-public class IllIllIIIllIIlIIIIllllIlI { public int IllIlIIIIllllIIIllIIIlIIl=7; public IlIIIlIlIIIIlllIlIlIIlIII IlllIlllIIlllIlIIIlIllIIl; }
+public class IllIllIIIllIIlIIIIllllIlI extends FixturePlayerBase { public int IllIlIIIIllllIIIllIIIlIIl=7; public IlIIIlIlIIIIlllIlIlIIlIII IlllIlllIIlllIlIIIlIllIIl; }

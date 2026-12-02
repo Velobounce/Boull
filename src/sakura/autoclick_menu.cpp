@@ -2,6 +2,8 @@
 #include <string>
 #include "../module_settings.hpp"
 #include "../offline_profiles.hpp"
+#include "../presence.hpp"
+#include "../party_badge.hpp"
 
 namespace AnimeUI {
 void RenderAutoClickMenu(bool& left, bool& right, bool& delay, bool& jump, bool mapped, bool jumpMapped, bool hudReady, int& cps,
@@ -86,7 +88,7 @@ void RenderAutoClickMenu(bool& left, bool& right, bool& delay, bool& jump, bool 
     optionsProgress=ExpLerp(optionsProgress,selectedModule!=0?1.0f:0.0f,14.0f,g_dt);
     if(optionsProgress<0.001f&&selectedModule==0){optionsProgress=0.0f;displayedModule=0;}
     const float moduleX=246.0f;
-    dl->AddText(fontb,17,p+ImVec2(246,86),Pal::Text,tab==0?"MODULES":(tab==1?"APPEARANCE":(tab==3?"ALT MANAGER":"VISUALS")));
+    dl->AddText(fontb,17,p+ImVec2(246,86),Pal::Text,tab==0?"MODULES":(tab==1?"APPEARANCE":(tab==3?"ALT MANAGER":tab==4?"BOULL PARTY":"VISUALS")));
     dl->AddRectFilledMultiColor(p+ImVec2(246,124),p+ImVec2(316,126.5f),Alpha(g_accent,0),Alpha(g_accent,.9f),Alpha(g_accent,0),Alpha(g_accent,0));
     const auto moduleRow=[&](const char* name,bool& enabled,int index,int id,bool available=true){
         const float vertical=(std::min)(1.0f,optionsProgress*2.0f);
@@ -155,6 +157,31 @@ void RenderAutoClickMenu(bool& left, bool& right, bool& delay, bool& jump, bool 
         ImGui::SetCursorPos(ImVec2(526,164)); ImGui::SetNextItemWidth(200);
         ImVec4& selected=editBackground?g_background_f:g_accent_f;
         if(ImGui::ColorPicker4("##custom_color",&selected.x,ImGuiColorEditFlags_NoAlpha|ImGuiColorEditFlags_NoSidePreview|ImGuiColorEditFlags_NoSmallPreview|ImGuiColorEditFlags_NoInputs)){if(editBackground)g_custom_background=true;else g_rainbow=false;}
+    } else if(tab==4) {
+        SectionTag(dl,"BOULL PARTY",p+ImVec2(246,136));
+        ImGui::SetCursorPos(ImVec2(246,164));
+        if(ToggleRow("Share presence",&Presence::enabled,260))Presence::Save();
+        ImGui::SetCursorPos(ImVec2(246,210));
+        ImGui::Text("%s",Presence::gameStatus.c_str());
+        const auto presence=Presence::client.Read();
+        ImGui::SetCursorPos(ImVec2(246,234));ImGui::Text("Service: %s",presence.status.c_str());
+        ImGui::SetCursorPos(ImVec2(246,257));ImGui::Text("Party icon: %s",PartyBadge::Status().c_str());
+        ImGui::SetCursorPos(ImVec2(246,280));
+        ImGui::TextUnformatted("Boull users loaded in this world");
+        ImGui::SetCursorPos(ImVec2(246,303));ImGui::BeginChild("##boull_party_list",ImVec2(530,140),false);
+        int count=0;
+        for(const auto& peer:presence.peers){
+            if(std::none_of(Presence::game.visible.begin(),Presence::game.visible.end(),[&](const std::string& name){return Presence::Lower(name)==Presence::Lower(peer.name);}))continue;
+            ++count;ImGui::PushID(peer.id.c_str());
+            ImGui::Text("%s",peer.name.c_str());ImGui::SameLine(185);
+            ImGui::Text("%s",peer.client.c_str());ImGui::SameLine(335);
+            ImGui::TextUnformatted(peer.active?"AutoClicker ON":"Connected");ImGui::PopID();
+        }
+        if(!count)ImGui::TextUnformatted("No other Boull users loaded here.");
+        ImGui::EndChild();
+        ImGui::SetCursorPos(ImVec2(246,460));ImGui::PushTextWrapPos(775);
+        ImGui::TextUnformatted("Shares name, client and AutoClicker state. Original and offline accounts work alike. Names are reported by peers.");
+        ImGui::PopTextWrapPos();
     } else if(tab==3) {
         OfflineProfiles::Load();
         SectionTag(dl,"OFFLINE PROFILES",p+ImVec2(246,136));

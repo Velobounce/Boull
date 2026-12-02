@@ -1,4 +1,5 @@
 public class ave {
+    private bde Q=new bde();
     public AltFixtureSession login = new AltFixtureSession("Original", "old", "token", "legacy");
     public static ave S = new ave();
     public bdb f = new bdb();

@@ -1,2 +1,1 @@
-package net.minecraft.client.multiplayer;
-public class WorldClient {}
+package net.minecraft.client.multiplayer; public class WorldClient {public java.util.List<Object> playerEntities=new java.util.ArrayList<>(java.util.Arrays.asList(new net.minecraft.entity.player.EntityPlayer("Premium_2"),new net.minecraft.entity.player.EntityPlayer("Offline_2")));}

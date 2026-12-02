@@ -2,6 +2,42 @@
 #include <iostream>
 #include <filesystem>
 
+bool CheckPartyBadge(JNIEnv* e){
+ if(!PartyBadge::Matches(u"\u00a7a[\u2605] Premium_2 [Clan]",{"premium_2"})||PartyBadge::Matches(u"Welcome Premium_2",{"premium_2"})||PartyBadge::Matches(u"OtherPlayer",{"premium_2"}))return false;
+ HWND window=CreateWindowW(L"STATIC",L"Party icon fixture",WS_POPUP,0,0,32,32,nullptr,nullptr,GetModuleHandleW(nullptr),nullptr);
+ HDC dc=window?GetDC(window):nullptr;HGLRC gl=nullptr;
+ struct Cleanup {JNIEnv* e;HWND& w;HDC& dc;HGLRC& gl;~Cleanup(){PartyBadge::Stop(e);wglMakeCurrent(nullptr,nullptr);if(gl)wglDeleteContext(gl);if(dc)ReleaseDC(w,dc);if(w)DestroyWindow(w);}} cleanup{e,window,dc,gl};
+ if(!dc)return false;
+ PIXELFORMATDESCRIPTOR format{};format.nSize=sizeof(format);format.nVersion=1;format.dwFlags=PFD_DRAW_TO_WINDOW|PFD_SUPPORT_OPENGL;format.iPixelType=PFD_TYPE_RGBA;format.cColorBits=24;
+ const int pixel=ChoosePixelFormat(dc,&format);if(!pixel||!SetPixelFormat(dc,pixel,&format))return false;
+ gl=wglCreateContext(dc);if(!gl||!wglMakeCurrent(dc,gl))return false;
+ auto cls=e->FindClass("net/minecraft/client/Minecraft");if(!cls||!TryMapping(cls,mappings[0]))return false;
+ auto fc=e->FindClass("net/minecraft/client/gui/FontRenderer"),tab=e->FindClass("net/minecraft/client/gui/GuiPlayerTabOverlay"),chat=e->FindClass("net/minecraft/client/gui/GuiChat"),render=e->FindClass("net/minecraft/client/renderer/entity/Render");
+ auto tc=e->FindClass("net/minecraft/client/renderer/texture/DynamicTexture");if(!fc||!tab||!chat||!render||!tc)return false;
+ jobject mc=e->GetStaticObjectField(cls,instance);auto fontField=e->GetFieldID(cls,"fontRendererObj","Lnet/minecraft/client/gui/FontRenderer;");jobject font=e->GetObjectField(mc,fontField);
+ PartyBadge::SetMembers({"Premium_2"},std::chrono::steady_clock::now()+std::chrono::seconds(45));
+ if(!PartyBadge::Start(vm,e,minecraft,instance,0)){std::cerr<<"Badge start failed: "<<PartyBadge::Status()<<"\n";return false;}
+ auto width=e->GetStaticMethodID(tab,"width","(Lnet/minecraft/client/gui/FontRenderer;Ljava/lang/String;)I");auto draw=e->GetStaticMethodID(tab,"draw","(Lnet/minecraft/client/gui/FontRenderer;Ljava/lang/String;)I");
+ auto last=e->GetStaticFieldID(fc,"lastDrawn","Ljava/lang/String;");jstring name=e->NewStringUTF("Premium_2");
+ const int measured=e->CallStaticIntMethod(tab,width,font,name);
+ if(e->ExceptionCheck()||measured!=67){std::cerr<<"Badge width failed: "<<measured<<"; "<<PartyBadge::Status()<<"\n";return false;}
+ const int icon=PartyBadge::glyph;if(icon<0xe000||icon>0xf8ff)return false;
+ const auto captured=[&]{auto str=static_cast<jstring>(e->GetStaticObjectField(fc,last));std::u16string out(static_cast<size_t>(e->GetStringLength(str)),0);e->GetStringRegion(str,0,static_cast<jsize>(out.size()),reinterpret_cast<jchar*>(out.data()));e->DeleteLocalRef(str);return out;};
+ e->CallStaticIntMethod(tab,draw,font,name);auto decorated=captured();
+ if(std::count(decorated.begin(),decorated.end(),static_cast<char16_t>(icon))!=1)return false;
+ auto chatDraw=e->GetStaticMethodID(chat,"draw","(Lnet/minecraft/client/gui/FontRenderer;Ljava/lang/String;)I");e->CallStaticIntMethod(chat,chatDraw,font,name);
+ if(captured()!=u"Premium_2")return false;
+ auto label=e->GetStaticMethodID(render,"label","(Lnet/minecraft/client/gui/FontRenderer;Ljava/lang/String;)V");e->CallStaticVoidMethod(render,label,font,name);
+ if(captured().back()!=static_cast<char16_t>(icon))return false;
+ jstring stranger=e->NewStringUTF("OtherPlayer");e->CallStaticIntMethod(tab,draw,font,stranger);if(captured()!=u"OtherPlayer")return false;
+ PartyBadge::SetMembers({},std::chrono::steady_clock::now()+std::chrono::seconds(45));e->CallStaticIntMethod(tab,draw,font,name);if(captured()!=u"Premium_2")return false;
+ if(!PartyBadge::Stop(e))return false;
+ auto bytes=static_cast<jbyteArray>(e->GetObjectField(font,e->GetFieldID(fc,"glyphWidth","[B")));jbyte restored=1;e->GetByteArrayRegion(bytes,icon,1,&restored);if(restored!=0)return false;
+ auto tm=e->FindClass("net/minecraft/client/renderer/texture/TextureManager");if(e->GetStaticIntField(tm,e->GetStaticFieldID(tm,"deleted","I"))!=1)return false;
+ for(jobject ref:{static_cast<jobject>(cls),static_cast<jobject>(fc),static_cast<jobject>(tab),static_cast<jobject>(chat),static_cast<jobject>(render),static_cast<jobject>(tc),mc,font,static_cast<jobject>(name),static_cast<jobject>(stranger),static_cast<jobject>(bytes),static_cast<jobject>(tm)})e->DeleteLocalRef(ref);
+ return !e->ExceptionCheck();
+}
+
 int main(){
     wchar_t home[32768]{};char classes[32768]{};
     const DWORD hn=GetEnvironmentVariableW(L"JAVA_HOME",home,32768);
@@ -115,6 +151,22 @@ int main(){
     MaintainAttackDelay(true);ResetJumpDelay();
     if(IsWorldReady()||testEnv->GetIntField(cmMc,delay)!=7||testEnv->GetIntField(cmPlayer,jumpTicks)!=7)return 50;
     for(jobject ref:{cmScreen,cmItem,static_cast<jobject>(cmScreenClass),static_cast<jobject>(cmItemClass),cmPlayer,cmMc,static_cast<jobject>(cm)})testEnv->DeleteLocalRef(ref);
+    for(size_t i=0;i<std::size(mappings);++i){
+        const std::string name=std::string(mappings[i].cls).substr(1,std::string(mappings[i].cls).size()-2);
+        jclass presenceClass=testEnv->FindClass(name.c_str());if(!presenceClass||!TryMapping(presenceClass,mappings[i]))return 60;
+        jobject mc=testEnv->GetStaticObjectField(presenceClass,instance);
+        testEnv->SetObjectField(mc,screen,nullptr);
+        // Earlier tests intentionally leave the normal fixture without a world.
+        const std::string worldName=std::string(mappings[i].worldSig).substr(1,std::string(mappings[i].worldSig).size()-2);
+        jclass worldClass=testEnv->FindClass(worldName.c_str());jobject newWorld=testEnv->NewObject(worldClass,testEnv->GetMethodID(worldClass,"<init>","()V"));
+        testEnv->SetObjectField(mc,world,newWorld);
+        Presence::Game snapshot;if(!ReadPresenceGame(snapshot)||snapshot.name!="Offline_1"||snapshot.server!="Play.Example.test:25565"||snapshot.visible.size()!=2||snapshot.visible[0]!="Premium_2")return 61;
+        testEnv->SetObjectField(mc,world,nullptr);Presence::Game absent;if(ReadPresenceGame(absent))return 62;
+        testEnv->DeleteLocalRef(newWorld);testEnv->DeleteLocalRef(worldClass);testEnv->DeleteLocalRef(mc);testEnv->DeleteLocalRef(presenceClass);
+    }
+    std::cout<<"PASS: presence snapshots across all mappings, offline names and world exit\n";
+    if(!CheckPartyBadge(testEnv))return 63;
+    std::cout<<"PASS: party glyph layout, Tab/nametag scope, no chat decoration, member filtering and cleanup\n";
     ResetFields();testEnv->DeleteLocalRef(obfItem);testEnv->DeleteLocalRef(obfItemClass);testEnv->DeleteLocalRef(obfPlayer);testEnv->DeleteLocalRef(obfMc);testEnv->DeleteLocalRef(obfuscated);testEnv->DeleteLocalRef(testItem);testEnv->DeleteLocalRef(itemClass);testEnv->DeleteLocalRef(testPlayer);testEnv->DeleteLocalRef(openScreen);testEnv->DeleteLocalRef(screenClass);testEnv->DeleteLocalRef(object);testEnv->DeleteLocalRef(cls);
     if(testVm->DestroyJavaVM()!=JNI_OK)return 16;
     std::cout<<"PASS: mapping, in-world reset, open-screen and missing-world checks\n";return 0;

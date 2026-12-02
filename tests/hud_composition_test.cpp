@@ -99,6 +99,12 @@ int main(){
  const int withShadow=watermarkVertices(false,true,144);
  const int missingFps=watermarkVertices(true,false,-1);
  if(withFps<=plain||withShadow<=plain||missingFps!=plain){std::cerr<<"Watermark FPS or shadow drawing failed\n";return 21;}
+ uiFrame(70,290,false,false);uiFrame(70,290,true,false);uiFrame(70,290,false,false);
+ bool partyRendered=false;
+ for(auto* window:ImGui::GetCurrentContext()->Windows){
+  if(std::string(window->Name).find("boull_party_list")!=std::string::npos&&window->LastFrameActive==ImGui::GetFrameCount())partyRendered=true;
+ }
+ if(partyRendered){std::cerr<<"Hidden Boull Party tab was reachable\n";return 31;}
  moduleSettings.rightGuardAvailable=true;
  uiFrame(70,97,false,false);uiFrame(70,97,true,false);uiFrame(70,97,false,false);
  uiFrame(650,180,false,true);uiFrame(650,180,false,false);

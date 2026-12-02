@@ -1,0 +1,1 @@
+public enum IlIIlIlllIlIIIIIIIlIlIlll { IllIIIllIIlIIIIIllllIIlII, IlIlIlIIlllIlIlIlllIIIllI, IlIIlllllllllIlIlIlIIIlII }

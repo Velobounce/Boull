@@ -19,6 +19,8 @@
 #include "notification_animation.hpp"
 #include "module_settings.hpp"
 #include "offline_session.hpp"
+#include "presence.hpp"
+#include "party_badge.hpp"
 #include "hud/HudCards.h"
 #include "hud/inter_regular_font.h"
 #include "assets/logo_rgba.hpp"
@@ -34,6 +36,8 @@ bool hudReady=false;
 ImGuiContext* menuImGuiContext{};
 ImGuiContext* hudImGuiContext{};
 bool capturingBind=false, hotkeyRegistered=false, leftEnabled=false, rightEnabled=false, delayEnabled=false, jumpEnabled=false, unloadRequested=false;
+bool badgeSafeToUnload=true;
+std::chrono::steady_clock::time_point nextBadgeAttempt{};
 bool mapped=false; int cps=8; UINT clickerKey=VK_F6; bool mouseBindWasDown=false;
 std::string bindLabel="F6", statusText="AutoClicker keybind";
 Microsoft::WRL::ComPtr<ID3D11Device> device;
@@ -256,7 +260,11 @@ std::chrono::steady_clock::duration NextLeftInterval(){
  if(IsPacedMapping())return leftBands.Next<std::chrono::steady_clock>(moduleSettings.leftMin,moduleSettings.leftMax,clickRng);
  return ClickTiming::Next<std::chrono::steady_clock>(moduleSettings.leftMin,moduleSettings.leftMax,clickRng,smoothCps,targetCps,targetClicks,cpsInitialized);
 }
+#include "presence_game.inc"
 void Tick(){const auto now=std::chrono::steady_clock::now();
+ if(mapped&&env&&minecraft&&Presence::enabled&&!PartyBadge::running&&now>=nextBadgeAttempt){
+  PartyBadge::Start(vm,env,minecraft,instance,static_cast<size_t>(activeMapping-mappings));nextBadgeAttempt=now+std::chrono::seconds(5);
+ }
  if(game&&GetForegroundWindow()==game)UpdateDispatchSample(now);
  else {dispatchSampleStart={};leftDispatched=rightDispatched=0;}
  moduleSettings.cheatBreakerProfile=activeMapping==&mappings[2];
@@ -269,8 +277,8 @@ void Tick(){const auto now=std::chrono::steady_clock::now();
 #else
  if(!game||!IsWindow(game)){game=nullptr;EnumWindows(FindGame,0);}
 #endif
- const bool sideBind=clickerKey==VK_XBUTTON1||clickerKey==VK_XBUTTON2;
- if(sideBind)UpdateMouseBind((GetAsyncKeyState(static_cast<int>(clickerKey))&0x8000)!=0,game&&GetForegroundWindow()==game);
+ UpdatePresence();
+ UpdateMouseBind((GetAsyncKeyState(static_cast<int>(clickerKey))&0x8000)!=0,game&&GetForegroundWindow()==game);
  if(!game||GetForegroundWindow()!=game){nextLeft={};rightClickGuard.Reset();cpsInitialized=false;cachedWorldReady=false;cachedItemUse=ItemUseState::Unknown;nextJavaCheck={};nextItemUseCheck={};return;}
  const bool heldLeft=(GetAsyncKeyState(VK_LBUTTON)&0x8000)!=0;
  const bool heldRight=(GetAsyncKeyState(VK_RBUTTON)&0x8000)!=0;
@@ -327,13 +335,7 @@ void Tick(){const auto now=std::chrono::steady_clock::now();
 void RegisterClickerKey(HWND w,UINT key){
     if(hotkeyRegistered)UnregisterHotKey(w,1);hotkeyRegistered=false;
     if(key==VK_XBUTTON1||key==VK_XBUTTON2){clickerKey=key;mouseBindWasDown=true;bindLabel=key==VK_XBUTTON1?"Mouse 4":"Mouse 5";statusText="AutoClicker keybind";return;}
-    if(!RegisterHotKey(w,1,MOD_NOREPEAT,key)){
-        if(clickerKey==VK_XBUTTON1||clickerKey==VK_XBUTTON2){statusText="Key unavailable. Previous keybind retained.";return;}
-        hotkeyRegistered=RegisterHotKey(w,1,MOD_NOREPEAT,clickerKey)!=FALSE;
-        statusText=hotkeyRegistered?"Key unavailable. Previous keybind retained.":"Key unavailable. Choose another.";
-        return;
-    }
-    clickerKey=key;hotkeyRegistered=true;wchar_t wide[80]{};char utf8[160]{};
+    clickerKey=key;mouseBindWasDown=(GetAsyncKeyState(static_cast<int>(key))&0x8000)!=0;wchar_t wide[80]{};char utf8[160]{};
     const UINT scan=MapVirtualKeyW(key,MAPVK_VK_TO_VSC);const LONG code=static_cast<LONG>(scan<<16);
     if(GetKeyNameTextW(code,wide,80)&&WideCharToMultiByte(CP_UTF8,0,wide,-1,utf8,160,nullptr,nullptr))bindLabel=utf8;else bindLabel="Key "+std::to_string(key);
     statusText="AutoClicker keybind";
@@ -543,6 +545,7 @@ DWORD WINAPI Run(void*){
  if(!ImGui_ImplWin32_Init(panel)){ImGui::DestroyContext();DestroyWindow(panel);target.Reset();swapChain.Reset();context.Reset();device.Reset();UnregisterClassW(wc.lpszClassName,self);ResetFields();if(attached)vm->DetachCurrentThread();return 1;}
  if(!ImGui_ImplDX11_Init(device.Get(),context.Get())){ImGui_ImplWin32_Shutdown();ImGui::DestroyContext();DestroyWindow(panel);target.Reset();swapChain.Reset();context.Reset();device.Reset();UnregisterClassW(wc.lpszClassName,self);ResetFields();if(attached)vm->DetachCurrentThread();return 1;}
  hudReady=CreateHud()&&InitializeHudImGui();
+ Presence::Load();Presence::client.Start();
  RegisterClickerKey(panel,VK_F6);ShowWindow(panel,SW_SHOW);SetWindowPos(panel,nullptr,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOZORDER|SWP_SHOWWINDOW);UpdateWindow(panel);
  bool running=true;MSG msg{};auto nextFrame=std::chrono::steady_clock::now();while(running){while(PeekMessageW(&msg,nullptr,0,0,PM_REMOVE)){if(msg.message==WM_QUIT){running=false;break;}TranslateMessage(&msg);DispatchMessageW(&msg);}if(!running)break;
   Tick();const auto frameNow=std::chrono::steady_clock::now();if(frameNow<nextFrame){Sleep(1);continue;}nextFrame=frameNow+std::chrono::milliseconds(16);
@@ -564,6 +567,7 @@ DWORD WINAPI Run(void*){
 #endif
   if(hudReady)RenderHud();
  }
+ Presence::client.Stop();badgeSafeToUnload=PartyBadge::Stop(env);
  if(hudWindow)DestroyWindow(hudWindow);hudTarget.Reset();hudVisual.Reset();hudCompositionTarget.Reset();hudChain.Reset();UnregisterClassW(L"Boull.Hud",self);
  if(hudImGuiContext){ImGui::SetCurrentContext(hudImGuiContext);ImGui_ImplDX11_Shutdown();ImGui::DestroyContext(hudImGuiContext);hudImGuiContext=nullptr;ImGui::SetCurrentContext(menuImGuiContext);}
  ImGui_ImplDX11_Shutdown();ImGui_ImplWin32_Shutdown();ImGui::DestroyContext();AnimeUI::g_logoTexture=ImTextureID_Invalid;logoTexture.Reset();target.Reset();compositionVisual.Reset();compositionTarget.Reset();composition.Reset();swapChain.Reset();context.Reset();device.Reset();ResetFields();if(attached)vm->DetachCurrentThread();UnregisterClassW(wc.lpszClassName,self);return 0;
@@ -578,7 +582,8 @@ int RunLocalBoull(HWND gameWindow) {
 #else
 DWORD WINAPI RunDll(void* arg) {
     const DWORD rc=Run(arg);
-    FreeLibraryAndExitThread(self,rc);
+    if(badgeSafeToUnload)FreeLibraryAndExitThread(self,rc);
+    ExitThread(rc);
 }
 BOOL APIENTRY DllMain(HMODULE module,DWORD reason,LPVOID){if(reason==DLL_PROCESS_ATTACH){self=module;DisableThreadLibraryCalls(module);HANDLE thread=CreateThread(nullptr,0,RunDll,nullptr,0,nullptr);if(!thread)return FALSE;CloseHandle(thread);}return TRUE;}
 #endif

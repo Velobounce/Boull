@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(AutoClickV VERSION 0.2.9 LANGUAGES CXX RC)
+project(AutoClickV VERSION 0.2.13 LANGUAGES CXX RC)
 if(NOT WIN32 OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
   message(FATAL_ERROR "AutoClickV requer Windows x64")
 endif()
@@ -109,3 +109,27 @@ if(AUTOCLICKV_BUILD_TESTS)
 endif()
 
 
+
+# Presence transport stays off the input/render thread.
+foreach(target AutoClickV AutoClickVRuntime AutoClickVMappingTest AutoClickVClickTest BoullHudTest)
+  if(TARGET ${target})
+    target_link_libraries(${target} PRIVATE winhttp bcrypt)
+  endif()
+endforeach()
+if(AUTOCLICKV_BUILD_TESTS)
+  add_executable(BoullPresenceTest tests/presence_test.cpp)
+  target_compile_features(BoullPresenceTest PRIVATE cxx_std_20)
+  target_compile_definitions(BoullPresenceTest PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+  target_link_libraries(BoullPresenceTest PRIVATE winhttp bcrypt)
+endif()
+
+foreach(target AutoClickV AutoClickVRuntime AutoClickVMappingTest AutoClickVClickTest BoullHudTest)
+ if(TARGET ${target})
+  target_link_libraries(${target} PRIVATE opengl32)
+ endif()
+endforeach()
+
+if(AUTOCLICKV_BUILD_TESTS)
+ add_executable(BoullPartyClassTest tests/party_classfile_test.cpp)
+ target_compile_features(BoullPartyClassTest PRIVATE cxx_std_20)
+endif()

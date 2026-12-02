@@ -1,0 +1,1 @@
+package net.minecraft.entity.player; public class EntityPlayer extends net.minecraft.entity.EntityLivingBase {private com.mojang.authlib.GameProfile profile;public EntityPlayer(){this("Offline_1");}public EntityPlayer(String n){profile=new com.mojang.authlib.GameProfile(n);}public com.mojang.authlib.GameProfile getGameProfile(){return profile;}}
