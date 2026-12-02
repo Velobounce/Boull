@@ -18,6 +18,5 @@ E não, não tem trojan, hideclan e target. 😂
 
 ## Boull Party
 
-O ícone à direita do nick e no Tab identifica jogadores conectados à Party do Boull. A presença vem ativada por padrão, funciona com contas originais e offline e não possui aba no ImGui.
+O ícone à direita do nick e no Tab identifica jogadores conectados à Party do Boull. A presença vem ativada por padrão, funciona com contas originais e offline.
 
-O serviço recebe o nome no jogo, o client e o estado do AutoClicker; o indicador mostra presença, não comprova ataques. [Configuração e detalhes](docs/BOULL-PARTY.md).
