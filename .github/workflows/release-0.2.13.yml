@@ -1,4 +1,5 @@
 name: Publish Boull v0.2.13
+run-name: Boull v0.2.13
 on:
   push:
     branches: [main]
