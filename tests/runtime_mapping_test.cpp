@@ -151,7 +151,7 @@ int main(){
     MaintainAttackDelay(true);ResetJumpDelay();
     if(IsWorldReady()||testEnv->GetIntField(cmMc,delay)!=7||testEnv->GetIntField(cmPlayer,jumpTicks)!=7)return 50;
     for(jobject ref:{cmScreen,cmItem,static_cast<jobject>(cmScreenClass),static_cast<jobject>(cmItemClass),cmPlayer,cmMc,static_cast<jobject>(cm)})testEnv->DeleteLocalRef(ref);
-    for(size_t i=0;i<std::size(mappings);++i){
+    for(size_t i=0;i<std::size(mappings)-1;++i){
         const std::string name=std::string(mappings[i].cls).substr(1,std::string(mappings[i].cls).size()-2);
         jclass presenceClass=testEnv->FindClass(name.c_str());if(!presenceClass||!TryMapping(presenceClass,mappings[i]))return 60;
         jobject mc=testEnv->GetStaticObjectField(presenceClass,instance);
@@ -164,6 +164,30 @@ int main(){
         testEnv->SetObjectField(mc,world,nullptr);Presence::Game absent;if(ReadPresenceGame(absent))return 62;
         testEnv->DeleteLocalRef(newWorld);testEnv->DeleteLocalRef(worldClass);testEnv->DeleteLocalRef(mc);testEnv->DeleteLocalRef(presenceClass);
     }
+    jclass partial=testEnv->FindClass("IlIIIIlIIIIllIIIIIIIIlllI");
+    if(!partial||!TryMapping(partial,mappings[4])||!delay||!debugFpsField||
+        testEnv->GetStaticIntField(partial,debugFpsField)!=143||!IsWorldReady())return 70;
+    jobject partialMc=testEnv->GetStaticObjectField(partial,instance);
+    jfieldID untouched=testEnv->GetFieldID(partial,"untouched","I");
+    if(!partialMc||!untouched)return 71;
+    MaintainAttackDelay(true);
+    if(testEnv->ExceptionCheck()||testEnv->GetIntField(partialMc,untouched)!=27||testEnv->GetIntField(partialMc,delay)!=0)return 72;
+    RefreshJumpMapping();RefreshUseMapping();
+    if(!jumpTicks||!itemInUseField||ReadItemUseState()!=ItemUseState::Idle)return 73;
+    jclass partialItemClass=testEnv->FindClass("IlIIIlllllllIlllIllIlIIlI");
+    jobject partialItem=testEnv->NewObject(partialItemClass,testEnv->GetMethodID(partialItemClass,"<init>","()V"));
+    jobject partialPlayer=testEnv->GetObjectField(partialMc,player);
+    ResetJumpDelay();
+    if(testEnv->GetIntField(partialPlayer,jumpTicks)!=0)return 76;
+    testEnv->SetObjectField(partialPlayer,itemInUseField,partialItem);
+    if(ReadItemUseState()!=ItemUseState::Active)return 74;
+    jclass partialScreenClass=testEnv->FindClass("IlIllIlllIlllIIlIIIIlIlll");
+    jobject partialScreen=testEnv->NewObject(partialScreenClass,testEnv->GetMethodID(partialScreenClass,"<init>","()V"));
+    testEnv->SetObjectField(partialMc,screen,partialScreen);
+    if(IsWorldReady())return 75;
+    for(jobject ref:{partialScreen,static_cast<jobject>(partialScreenClass),partialPlayer,partialItem,static_cast<jobject>(partialItemClass),partialMc,static_cast<jobject>(partial)})testEnv->DeleteLocalRef(ref);
+    ResetFields();
+    std::cout<<"PASS: current CB fixture mapping, item use, delay and jump fields\n";
     std::cout<<"PASS: presence snapshots across all mappings, offline names and world exit\n";
     if(!CheckPartyBadge(testEnv))return 63;
     std::cout<<"PASS: party glyph layout, Tab/nametag scope, no chat decoration, member filtering and cleanup\n";

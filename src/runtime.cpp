@@ -14,6 +14,10 @@
 #include <string>
 #include <random>
 #include <deque>
+#ifdef BOULL_DIAGNOSTIC
+#include <filesystem>
+#include <fstream>
+#endif
 #include "click_timing.hpp"
 #include "right_click_guard.hpp"
 #include "notification_animation.hpp"
@@ -89,10 +93,69 @@ constexpr Mapping mappings[]={
  {"Lave;","S","f","Lbdb;","h","Lbew;","m","Laxu;","ag"},
 #include "cheatbreaker_mapping.inc"
 #include "cmclient_mapping.inc"
+ // CheatBreaker 1.8.9 patch SHA-256 7ca8f60e14fd2a6306b0931774833415bbf3b82562c4f1051e6f4c1426f1175a.
+ // Delay candidates match vanilla decrement/reset bytecode; validate in the client before release.
+ {"LIlIIIIlIIIIllIIIIIIIIlllI;", "IllIIIIllllIIlIlIIllIIIlI",
+  "IllIlllIlIIIlIIllIllIIIll", "LIllIIIlIlIIllIlIIlIlIIIlI;",
+  "IlllllIllIlIIIIIlIlllIIll", "LIlIIIIlIIIlIllIIIlIIlIlII;",
+  "IlllIllIIlIlllllIIllIIIII", "LIlIllIlllIlllIIlIIIIlIlll;",
+  "IlllllllIlIlIIIlIlIIlllIl", "IlllIllIIIllIllIlIlIIlllI", "IlIIIIlIIllIIllIlIllIlIll", "IllIIlIIIllIIIlIlIllIlllI", "LIlIIIlllllllIlllIllIlIIlI;", true},
 };
 // All resolved profiles share the corrected input scheduler.
 bool IsPacedMapping(){return activeMapping!=nullptr;}
 bool ClearException(){if(!env->ExceptionCheck())return false;env->ExceptionClear();return true;}
+#ifdef BOULL_DIAGNOSTIC
+void DiagnoseMappings(jvmtiEnv* ti, jint count, jclass* classes) {
+ static bool written=false; if(written) return;
+ wchar_t base[32768]{}; const DWORD n=GetEnvironmentVariableW(L"LOCALAPPDATA",base,32768);
+ if(!n || n>=32768) return;
+ const auto dir=std::filesystem::path(base)/L"Boull"/L"Diagnostico";
+ std::error_code ec; std::filesystem::create_directories(dir,ec); if(ec) return;
+ std::ofstream out(dir/L"mapeamento.txt",std::ios::trunc); if(!out) return;
+ out << "Boull diagnostic: class and field signatures only; no field values.\n";
+ const char* candidates[]={mappings[2].cls,"LIlIIIIlIIIIllIIIIIIIIlllI;"};
+ bool candidateFound=false;
+ for(const char* target:candidates) {
+  bool found=false;
+  for(jint i=0;i<count;++i) {
+   char* signature=nullptr;
+   if(ti->GetClassSignature(classes[i],&signature,nullptr)!=JVMTI_ERROR_NONE || !signature) continue;
+   const bool match=std::string(signature)==target; ti->Deallocate(reinterpret_cast<unsigned char*>(signature));
+   if(!match) continue;
+   found=true; if(target==candidates[1]) candidateFound=true; out << "class " << target << " found\n";
+   const auto check=[&](const char* label,const char* name,const char* type,bool isStatic) {
+    const jfieldID id=isStatic ? env->GetStaticFieldID(classes[i],name,type) : env->GetFieldID(classes[i],name,type);
+    const bool exception=ClearException();
+    out << "expected " << label << " " << ((!exception && id) ? "recognized" : "not recognized") << '\n';
+   };
+   const auto& profile=(target==candidates[1]) ? mappings[4] : mappings[2];
+   check("singleton",profile.singleton,profile.cls,true);
+   check("world",profile.world,profile.worldSig,false);
+   check("player",profile.player,profile.playerSig,false);
+   check("screen",profile.screen,profile.screenSig,false);
+   if(profile.delay) check("left_click_delay",profile.delay,"I",false);
+   else out << "expected left_click_delay unresolved; no write enabled\n";
+   jint fieldCount=0; jfieldID* fields=nullptr;
+   const auto result=ti->GetClassFields(classes[i],&fieldCount,&fields);
+   out << "field_enumeration=" << static_cast<int>(result) << " count=" << fieldCount << '\n';
+   if(result==JVMTI_ERROR_NONE && fields) {
+    for(jint f=0;f<fieldCount;++f) {
+     char *name=nullptr,*type=nullptr; jint modifiers=0;
+     const auto fieldResult=ti->GetFieldName(classes[i],fields[f],&name,&type,nullptr);
+     const auto modifierResult=ti->GetFieldModifiers(classes[i],fields[f],&modifiers);
+     if(fieldResult==JVMTI_ERROR_NONE && name && type)
+      out << "field " << name << ' ' << type << " static=" << (modifierResult==JVMTI_ERROR_NONE ? ((modifiers&8)!=0 ? "yes" : "no") : "unknown") << '\n';
+     if(name) ti->Deallocate(reinterpret_cast<unsigned char*>(name));
+     if(type) ti->Deallocate(reinterpret_cast<unsigned char*>(type));
+    }
+    ti->Deallocate(reinterpret_cast<unsigned char*>(fields));
+   }
+  }
+  if(!found) out << "class " << target << " not loaded\n";
+ }
+ written=candidateFound;
+}
+#endif
 void ResetJumpMapping(){if(jumpPlayerClass&&env)env->DeleteGlobalRef(jumpPlayerClass);jumpPlayerClass=nullptr;jumpTicks=nullptr;}
 void ResetUseMapping(){if(usePlayerClass&&env)env->DeleteGlobalRef(usePlayerClass);usePlayerClass=nullptr;itemInUseField=nullptr;moduleSettings.rightGuardAvailable=false;cachedItemUse=ItemUseState::Unknown;rightClickGuard.Reset();}
 void ResetFields(){OriginalSession::Reset(env);ResetJumpMapping();ResetUseMapping();if(minecraft&&env)env->DeleteGlobalRef(minecraft);minecraft=nullptr;instance=world=player=screen=delay=debugFpsField=nullptr;gameFps=-1;activeMapping=nullptr;}
@@ -154,13 +217,16 @@ bool FindMinecraft() {
     if(!env||!vm)return false; jvmtiEnv* ti=nullptr;
     if(vm->GetEnv(reinterpret_cast<void**>(&ti),JVMTI_VERSION_1_2)!=JNI_OK||!ti)return false;
     jint count=0; jclass* classes=nullptr; if(ti->GetLoadedClasses(&count,&classes)!=JVMTI_ERROR_NONE||!classes)return false;
+#ifdef BOULL_DIAGNOSTIC
+    DiagnoseMappings(ti,count,classes);
+#endif
     bool found=false;
     for(jint i=0;i<count;++i){char* sig=nullptr; if(!found&&ti->GetClassSignature(classes[i],&sig,nullptr)==JVMTI_ERROR_NONE&&sig){for(const auto& m:mappings)if(std::string(sig)==m.cls&&TryMapping(classes[i],m)){found=true;break;}}if(sig)ti->Deallocate(reinterpret_cast<unsigned char*>(sig));env->DeleteLocalRef(classes[i]);}
     ti->Deallocate(reinterpret_cast<unsigned char*>(classes));return found;
 }
 bool AttachJvm(){HMODULE jvm=GetModuleHandleW(L"jvm.dll");if(!jvm)return false;using GetVMs=jint(JNICALL*)(JavaVM**,jsize,jsize*);auto get=reinterpret_cast<GetVMs>(GetProcAddress(jvm,"JNI_GetCreatedJavaVMs"));jsize count=0;if(!get||get(&vm,1,&count)!=JNI_OK||count!=1||!vm)return false;return vm->AttachCurrentThread(reinterpret_cast<void**>(&env),nullptr)==JNI_OK;}
 void ResetDelay(){
- if(!minecraft||!env)return; jobject mc=env->GetStaticObjectField(minecraft,instance); if(ClearException()||!mc)return;
+ if(!minecraft||!env||!delay)return; jobject mc=env->GetStaticObjectField(minecraft,instance); if(ClearException()||!mc)return;
  jobject w=env->GetObjectField(mc,world);bool error=ClearException(); jobject p=error?nullptr:env->GetObjectField(mc,player);error=ClearException()||error;
  jobject s=error?nullptr:env->GetObjectField(mc,screen);error=ClearException()||error;
  if(!error&&w&&p&&!s){env->SetIntField(mc,delay,0);ClearException();}
@@ -267,7 +333,7 @@ void Tick(){const auto now=std::chrono::steady_clock::now();
  }
  if(game&&GetForegroundWindow()==game)UpdateDispatchSample(now);
  else {dispatchSampleStart={};leftDispatched=rightDispatched=0;}
- moduleSettings.cheatBreakerProfile=activeMapping==&mappings[2];
+ moduleSettings.cheatBreakerProfile=activeMapping==&mappings[2]||activeMapping==&mappings[4];
  moduleSettings.cmClientProfile=activeMapping==&mappings[3];
  if(!mapped&&env&&now>=nextMappingAttempt){mapped=FindMinecraft();nextMappingAttempt=now+std::chrono::seconds(5);}
  if(mapped&&now>=nextMappingAttempt){RefreshJumpMapping();RefreshUseMapping();nextMappingAttempt=now+std::chrono::seconds(5);}
@@ -510,7 +576,7 @@ bool CreateLogoTexture(){
 }
 void RenderPanel(){
  bool requestBind=false,requestUnload=false;
- AnimeUI::RenderAutoClickMenu(leftEnabled,rightEnabled,delayEnabled,jumpEnabled,mapped,jumpTicks!=nullptr,hudReady,cps,capturingBind,bindLabel,statusText,requestBind,requestUnload);
+ AnimeUI::RenderAutoClickMenu(leftEnabled,rightEnabled,delayEnabled,jumpEnabled,mapped&&delay!=nullptr,jumpTicks!=nullptr,hudReady,cps,capturingBind,bindLabel,statusText,requestBind,requestUnload);
  if(!OfflineProfiles::requested.empty()){auto name=std::move(OfflineProfiles::requested);OfflineProfiles::requested.clear();if(ApplyOfflineProfile(vm,env,minecraft,instance,world,name,OfflineProfiles::status)){OfflineProfiles::current=name;NotifyHud("Profile "+name+" applied");}}
  if(OfflineProfiles::restoreRequested){OfflineProfiles::restoreRequested=false;if(RestoreOriginalSession(env,minecraft,instance,world,OfflineProfiles::status)){OfflineProfiles::current.clear();NotifyHud("Original profile restored");}}
  if(requestBind){capturingBind=true;if(hotkeyRegistered){UnregisterHotKey(panel,1);hotkeyRegistered=false;}statusText="Press a key or Mouse 4/5; Esc cancels.";SetFocus(panel);}

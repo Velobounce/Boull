@@ -1,0 +1,7 @@
+{
+  "client": "CheatBreaker 1.8.9",
+  "patch_sha256": "7ca8f60e14fd2a6306b0931774833415bbf3b82562c4f1051e6f4c1426f1175a",
+  "source": "MapperCB com comparação de bytecode e assinaturas JVM observadas",
+  "resolved_profile": "src/runtime.cpp",
+  "validation": "Tipos conferidos na JVM; comportamento em fixture e versão diagnóstica relatada pelo usuário."
+}

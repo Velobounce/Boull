@@ -77,7 +77,9 @@ int WINAPI wWinMain(HINSTANCE,HINSTANCE,PWSTR,int) {
     const bool postUpdate=argc==3&&wcscmp(argv[1],L"--post-update")==0;
     if(postUpdate)CleanupUpdateCommand(argc,argv);
     LocalFree(argv);
+#ifndef BOULL_DIAGNOSTIC
     if(!postUpdate){std::wstring updateError;const auto result=CheckForUpdate(updateError);if(result==UpdateCheck::Started)return 0;if(result==UpdateCheck::Failed)MessageBoxW(nullptr,updateError.c_str(),L"Boull — Update",MB_OK|MB_ICONWARNING);}
+#endif
     std::vector<Target> targets;
     if(!EnumWindows(FindGame,reinterpret_cast<LPARAM>(&targets))||targets.empty()){MessageBoxW(nullptr,L"Open Minecraft Java and try again.",L"Boull",MB_OK|MB_ICONWARNING);return 1;}
 

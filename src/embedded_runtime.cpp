@@ -24,7 +24,11 @@ EmbeddedRuntimeResult ExtractEmbeddedRuntime(){
  if(!size||!data)return {{},L"Could not read the embedded DLL."};
  const DWORD needed=GetEnvironmentVariableW(L"LOCALAPPDATA",nullptr,0);if(!needed)return {{},L"Could not locate the user data directory."};
  std::wstring base(needed,L'\0');const DWORD count=GetEnvironmentVariableW(L"LOCALAPPDATA",base.data(),needed);if(!count||count>=needed)return {{},L"Could not locate the user data directory."};base.resize(count);
+ #ifdef BOULL_DIAGNOSTIC
+ const auto directory=std::filesystem::path(base)/L"Boull"/L"Runtime-Diagnostico"/std::filesystem::path(BOULL_VERSION);
+ #else
  const auto directory=std::filesystem::path(base)/L"Boull"/L"Runtime"/std::filesystem::path(BOULL_VERSION);
+ #endif
  std::error_code ec;std::filesystem::create_directories(directory,ec);if(ec)return {{},L"Could not create the Boull runtime directory."};
  const auto destination=directory/L"BoullRuntime.dll";
  if(Matches(destination,data,size))return {destination.wstring(),{}};
