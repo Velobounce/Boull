@@ -58,6 +58,9 @@ int main(){
     jobject object=testEnv->GetStaticObjectField(cls,staticId);if(!object)return 8;
     if(!AttachJvm())return 9;
     if(TryMapping(cls,mappings[1])||testEnv->ExceptionCheck()){std::cerr<<"Invalid mapping was accepted or left an exception\n";return 9;}
+    Mapping withoutDelay=mappings[0];withoutDelay.delay=nullptr;
+    if(!TryMapping(cls,withoutDelay)||delay||testEnv->ExceptionCheck()){std::cerr<<"Mapping without a verified delay field failed\n";return 71;}
+    ResetFields();
     if(!FindMinecraft()){std::cerr<<"Mapping was not found\n";return 9;}
     if(!debugFpsField||testEnv->GetStaticIntField(cls,debugFpsField)!=144){std::cerr<<"Game FPS field was not mapped\n";return 25;}
     if(!IsWorldReady()){std::cerr<<"Expected an active world\n";return 22;}
@@ -151,7 +154,7 @@ int main(){
     MaintainAttackDelay(true);ResetJumpDelay();
     if(IsWorldReady()||testEnv->GetIntField(cmMc,delay)!=7||testEnv->GetIntField(cmPlayer,jumpTicks)!=7)return 50;
     for(jobject ref:{cmScreen,cmItem,static_cast<jobject>(cmScreenClass),static_cast<jobject>(cmItemClass),cmPlayer,cmMc,static_cast<jobject>(cm)})testEnv->DeleteLocalRef(ref);
-    for(size_t i=0;i<std::size(mappings)-1;++i){
+    for(size_t i=0;i<4;++i){
         const std::string name=std::string(mappings[i].cls).substr(1,std::string(mappings[i].cls).size()-2);
         jclass presenceClass=testEnv->FindClass(name.c_str());if(!presenceClass||!TryMapping(presenceClass,mappings[i]))return 60;
         jobject mc=testEnv->GetStaticObjectField(presenceClass,instance);

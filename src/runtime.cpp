@@ -100,6 +100,13 @@ constexpr Mapping mappings[]={
   "IlllllIllIlIIIIIlIlllIIll", "LIlIIIIlIIIlIllIIIlIIlIlII;",
   "IlllIllIIlIlllllIIllIIIII", "LIlIllIlllIlllIIlIIIIlIlll;",
   "IlllllllIlIlIIIlIlIIlllIl", "IlllIllIIIllIllIlIlIIlllI", "IlIIIIlIIllIIllIlIllIlIll", "IllIIlIIIllIIIlIlIllIlllI", "LIlIIIlllllllIlllIllIlIIlI;", true},
+ // CheatBreaker patch CC9651643ED094973B33F3C59591D00E6BE6B217AEF465FA324C15A4657E0D5F.
+ // Delay fields checked against bytecode; functionality confirmed in-game by the owner.
+ {"LIlIIIIIllllIlIIIIIlIlllIl;", "IlllllIIlIIlIlllIIIlIIlIl",
+  "IlllIIIllIIIlIllIIlllIlIl", "LIlllIlllIlllIllIlIllIIllI;",
+  "IllIlIllIllIllIIlIlIIlIll", "LIlIIIlIIIlIllIIlIlIllIlIl;",
+  "IlIlIIlllIlIlIlllIlIllIll", "LIllIIIIlIIlllIlllIIIlllIl;",
+  "IlllIlIllllIlIlIllIlllllI", "IlIIlIllllllIIIllllIIIIll", "IllllIlllIlIllllIIIIIllII", "IlllllllIIIllIIIIIIllllll", "LIlIlIllIIIIIIIlIIIIIlllll;", true},
 };
 // All resolved profiles share the corrected input scheduler.
 bool IsPacedMapping(){return activeMapping!=nullptr;}
@@ -163,8 +170,8 @@ bool TryMapping(jclass cls,const Mapping& m) {
     const std::string singletonSig=m.cls;
     const auto getStatic=[&](const char* n,const char* s){auto f=env->GetStaticFieldID(cls,n,s);if(ClearException())return static_cast<jfieldID>(nullptr);return f;};
     const auto get=[&](const char* n,const char* s){auto f=env->GetFieldID(cls,n,s);if(ClearException())return static_cast<jfieldID>(nullptr);return f;};
-    jfieldID i=getStatic(m.singleton,singletonSig.c_str()),w=get(m.world,m.worldSig),p=get(m.player,m.playerSig),s=get(m.screen,m.screenSig),d=get(m.delay,"I");
-    if(!i||!w||!p||!s||!d)return false;
+    jfieldID i=getStatic(m.singleton,singletonSig.c_str()),w=get(m.world,m.worldSig),p=get(m.player,m.playerSig),s=get(m.screen,m.screenSig),d=m.delay?get(m.delay,"I"):nullptr;
+    if(!i||!w||!p||!s||(m.delay&&!d))return false;
     auto ref=static_cast<jclass>(env->NewGlobalRef(cls)); if(!ref || ClearException())return false;
     ResetFields();minecraft=ref;instance=i;world=w;player=p;screen=s;delay=d;obfuscatedMapping=(&m==&mappings[1]);activeMapping=&m;
     if(m.fpsName)debugFpsField=getStatic(m.fpsName,"I");

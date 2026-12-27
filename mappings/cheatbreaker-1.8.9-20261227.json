@@ -1,0 +1,7 @@
+{
+  "client": "CheatBreaker 1.8.9",
+  "patch_sha256": "cc9651643ed094973b33f3c59591d00e6be6b217aef465fa324c15a4657e0d5f",
+  "source": "MapperCB: relatorio mappercb-20261227-181358.txt",
+  "resolved_profile": "src/runtime.cpp",
+  "validation": "Campos de atraso conferidos no bytecode; funcionamento dos modulos confirmado em jogo pelo usuario."
+}
